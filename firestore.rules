@@ -19,7 +19,7 @@ service cloud.firestore {
 
     match /weeks/{week} {
       // A kid's own ticks: 0 open, 1 done, 3 mulligan. Excusing and approving are for parents.
-      function ownTicks() { return request.resource.data.ticks[kid()].values().hasOnly([0, 1, 3]); }
+      function ownTicks() { return request.resource.data.get('ticks', {}).get(kid(), {}).values().hasOnly([0, 1, 3]); }
       allow read: if family();
       allow write: if parent();
       allow create: if kid() != ''
@@ -29,10 +29,73 @@ service cloud.firestore {
         && request.resource.data.ticks.keys().hasOnly([kid()])
         && ownTicks();
       allow update: if kid() != ''
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ticks'])
-        && request.resource.data.ticks.diff(resource.data.get('ticks', {})).affectedKeys().hasOnly([kid()])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ticks', 'asked'])
+        && request.resource.data.get('ticks', {}).diff(resource.data.get('ticks', {})).affectedKeys().hasOnly([kid()])
+        && request.resource.data.get('asked', {}).diff(resource.data.get('asked', {})).affectedKeys().hasOnly([kid()])
+        && request.resource.data.get('asked', {}).get(kid(), 0) >= -1
         && resource.data.get('approved', {}).get(kid(), null) == null
         && ownTicks();
+    }
+
+    // One spin for each full week a parent approved. The time comes from Firebase and decides the
+    // prize, so nobody can pick one, and a saved spin can't be changed or repeated by a kid.
+    match /spins/{id} {
+      function wheel() { return get(/databases/$(database)/documents/config/wheel).data; }
+      function new() { return request.resource.data; }
+      allow read: if family();
+      allow create: if (parent() || (kid() != '' && new().kid == kid()))
+        && id == new().week + '_' + new().kid
+        && new().keys().hasOnly(['kid', 'week', 'slices', 'at'])
+        && new().at == request.time
+        && wheel().on == true && new().slices == wheel().slices
+        && get(/databases/$(database)/documents/weeks/$(new().week)).data.approved[new().kid].full == true;
+      // Giving away a chore: once, one of their own, for a later week.
+      allow update: if kid() != '' && resource.data.kid == kid()
+        && new().diff(resource.data).affectedKeys().hasOnly(['gift'])
+        && resource.data.get('gift', null) == null
+        && new().gift.keys().hasOnly(['week', 'key', 'to'])
+        && new().gift.to in ['k0', 'k1', 'k2', 'mom', 'dad'] && new().gift.to != kid()
+        && new().gift.week > resource.data.week
+        && new().gift.key.matches('.*_' + kid());
+      allow update, delete: if parent();
+    }
+
+    // Sunday takeovers: one kid offers, only the chore's owner says yes or no.
+    match /offers/{id} {
+      function new() { return request.resource.data; }
+      function week(w) { return get(/databases/$(database)/documents/weeks/$(w)).data.get('approved', {}); }
+      function open(w, a, b) { return !exists(/databases/$(database)/documents/weeks/$(w)) || (week(w).get(a, null) == null && week(w).get(b, null) == null); }
+      function monday(w) { return timestamp.date(int(w.split('-')[0]), int(w.split('-')[1]), int(w.split('-')[2])); }
+      // Sunday in US Central time, which is five or six hours behind the clock used here
+      function sunday(w) { return request.time >= monday(w) + duration.value(149, 'h') && request.time < monday(w) + duration.value(174, 'h'); }
+      function gone(w, owner, k) {
+        let path = /databases/$(database)/documents/offers/$(w + '_' + k);
+        return exists(path) && get(path).data.owner == owner && get(path).data.state == 'yes';
+      }
+      function offer() {
+        return kid() != '' && new().helper == kid() && id == new().week + '_' + kid()
+          && new().keys().hasOnly(['week', 'helper', 'owner', 'key', 'name', 'state', 'at'])
+          && new().owner in ['k0', 'k1', 'k2'] && new().owner != kid() && new().state == 'asked'
+          && new().key.matches('.*_' + new().owner)
+          && sunday(new().week) && open(new().week, kid(), new().owner);
+      }
+      allow read: if family();
+      allow write: if parent();
+      allow create: if offer();
+      allow update: if resource.data.state == 'no' && offer();
+      allow update: if kid() != '' && resource.data.owner == kid() && resource.data.state == 'asked'
+        && new().diff(resource.data).affectedKeys().hasOnly(['state']) && new().state in ['yes', 'no']
+        && (new().state == 'no' || (open(resource.data.week, kid(), resource.data.helper)
+          && !gone(resource.data.week, kid(), 'k0') && !gone(resource.data.week, kid(), 'k1') && !gone(resource.data.week, kid(), 'k2')));
+      allow delete: if kid() != '' && resource.data.helper == kid() && resource.data.state == 'asked';
+    }
+
+    // Phones and tablets that asked for alerts. Each person adds and removes only their own.
+    match /devices/{id} {
+      allow read: if family();
+      allow write: if parent();
+      allow create, update: if kid() != '' && request.resource.data.who == kid() && id.matches(kid() + '_.*');
+      allow delete: if kid() != '' && resource.data.who == kid();
     }
   }
 }
