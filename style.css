@@ -126,3 +126,4 @@ input[type=file]{padding:8px}
 .level{background:var(--card);border-radius:18px;padding:14px 16px 16px;margin-top:12px}.level h3{color:var(--soft);font-size:17px}.level .big{font-size:28px;margin-top:6px;overflow-wrap:anywhere}.level .park{background:var(--bg)}
 .levels{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}
 .marks{position:relative}.marks::before,.marks::after{content:"";position:absolute;inset:0 auto 0 50%;width:3px;margin-left:-1px;background:var(--ink)}.marks::after{left:75%}
+.levels{margin-top:12px}.levels .level{margin:0}
