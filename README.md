@@ -27,8 +27,9 @@ Then open the site, sign in as a parent and type the kids' names, in the same or
 
 1. At script.google.com, start a new project, paste all of `alerts-script.gs` over what is there, and save.
 2. **Deploy**, then **New deployment**, type **Web app**. Execute as **Me**, access **Anyone**. Allow it when Google asks.
-3. Copy the web app address and paste it on the site under **Setup**, **Alerts**.
-4. On each phone or tablet, sign in and tap **Turn on alerts here** at the bottom of Chores. An iPhone or iPad needs iOS 16.4 or later, with the site added to the home screen and opened from there.
+3. Back in the editor, choose `doGet` at the top and press **Run** once. Until then the address can answer "You need access".
+4. Copy the web app address and paste it on the site under **Setup**, **Alerts**.
+5. On each phone or tablet, sign in and tap **Turn on alerts here** at the bottom of Chores. An iPhone or iPad needs iOS 16.4 or later, with the site added to the home screen and opened from there.
 
 Messages are locked for one device before they leave the page, so the script can't read them.
 
