@@ -122,3 +122,4 @@ nav a{position:relative}nav .dot::after{content:"";position:absolute;top:6px;rig
 .parks{display:grid;gap:14px;align-items:start;margin-top:14px}.park{margin:0;background:var(--card);border-radius:18px;overflow:hidden}.park img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}.park figcaption{padding:12px 16px;display:grid;gap:2px}.park figcaption b{font:800 24px Grandstander,sans-serif}.park a{color:inherit}.park .file{padding:0 16px 14px}.park .quiet{margin:0 10px 10px}.or{text-align:center;font:800 22px Grandstander,sans-serif}
 input[type=file]{padding:8px}
 @media(min-width:760px){.parks{grid-template-columns:1fr auto 1fr}.or{align-self:center}}
+.ask{font-size:26px;overflow-wrap:anywhere}#pop .who,.tell .who{margin-top:6px}.tell h3{margin:0}.tell .bar{margin:0}

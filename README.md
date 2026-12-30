@@ -2,8 +2,8 @@
 
 A small website for a family's weekly chores, allowance and calendar. Each person signs in with their own name and password.
 
-- **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, answer Knowledge questions, and offer to take over a chore on Sundays. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
-- **Parents** do everything, including approving weeks, recording payments, events and setup.
+- **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, answer Knowledge questions, and offer to take over a chore on Sundays, and ask for something to go on the calendar. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
+- **Parents** do everything, including approving weeks, recording payments, answering calendar requests, events and setup. A request goes on the calendar only when a parent says yes.
 
 GitHub Pages serves these files. Firebase holds the logins and the saved chores. **Keep names, logins and passwords out of this repository, because it is public.**
 

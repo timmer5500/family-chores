@@ -32,7 +32,7 @@ const DEFAULT = {
 const copy = o => JSON.parse(JSON.stringify(o));
 const cfg = () => S.cfg || DEFAULT;
 
-const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, quizzes: [], photos: {}, quiz: null, questions: [], keys: {}, know: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
+const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, quizzes: [], asks: [], asksOn: false, photos: {}, quiz: null, questions: [], keys: {}, know: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
 let db = null, me = { role: 'kid', kid: null, name: '' };
 const boss = () => can() && me.role === 'parent';          // parents change setup, money and events
 const mine = kid => can() && (me.role === 'parent' || me.kid === kid); // a kid ticks only their own chores
@@ -223,13 +223,45 @@ const oddsList = slices => `<ul class="list hist">${live(slices).map(x => `<li><
 // The pop-up: an offer to answer, or a spin
 function pop(html) { const box = $('#pop'); if (!html) { box.hidden = true; box.firstElementChild.innerHTML = ''; S.pop = null; for (const q of ['#main', '#band', 'nav', '#foot']) { const el = $(q); if (el) el.inert = false; } return draw(); } box.firstElementChild.innerHTML = html; box.hidden = false; for (const q of ['#main', '#band', 'nav', '#foot']) { const el = $(q); if (el) el.inert = true; } $('#pop button, #pop select')?.focus?.({ preventScroll: true }); }
 const met = new Set();
-function greet() { // what a kid sees first when they come in
-  if (!S.ready || !S.extras || !me.kid || S.pop || !can()) return;
+function greet() { // what waits for someone when they come in
+  if (!S.ready || S.pop || !can()) return;
+  if (boss() && !S.form) { const r = waiting().find(x => !met.has(x.id)); if (r) { met.add(r.id); return openAsk(r); } }
+  if (!S.extras || !me.kid) return;
   const o = offersToMe().find(x => !met.has(x.id + x.at));
   if (o) { met.add(o.id + o.at); return openOffer(o); }
   const w = nextSpin(me.kid);
   if (w && !met.has(w)) { met.add(w); openSpin(me.kid); }
 }
+// ---------- Asking for something on the calendar ----------
+// A kid's request sits on its own. The calendar changes only when a parent says yes, and the event
+// then takes the request's id, so two parents answering at once can't add it twice.
+const waiting = () => S.asks.filter(x => x.state === 'asked').sort((a, b) => a.at - b.at);
+const askWhen = x => `${LONG[dow(x.date)]}, ${nice(x.date)}, ${x.time ? when(x) : 'all day'}`;
+const said = x => x.by === 'mom' ? 'Mom' : x.by === 'dad' ? 'Dad' : 'A parent';
+const askBody = x => `<p class="big ask">${esc(x.title)}</p><p>${askWhen(x)}${x.place ? '<br>' + esc(x.place) : ''}</p>${who(x)}${(xs => xs.length ? `<p class="soft">Already that day: ${xs.map(e => `${esc(e.title)}${e.time ? ', ' + when(e) : ''}`).join('; ')}.</p>` : '')(on(x.date, ''))}`;
+const askButtons = (x, tag) => `<button class="go" id="ay-${tag}${esc(x.id)}" data-do="askYes" data-v="${esc(x.id)}"${dis(!boss())}>Yes, add it</button><button id="ac-${tag}${esc(x.id)}" data-do="askChange" data-v="${esc(x.id)}"${dis(!boss())}>Change it first</button><button id="an-${tag}${esc(x.id)}" data-do="askNo" data-v="${esc(x.id)}"${dis(!boss())}>No</button>`;
+function openAsk(x) { S.pop = { ask: x.id }; pop(`<h2 id="pop-h">${esc(kidName(x.kid))} asks to add this to the calendar</h2>${askBody(x)}<div class="bar">${askButtons(x, 'p-')}<button class="quiet" id="later" data-do="shut">Decide later</button></div>`); }
+function askBar() {
+  if (!S.asksOn) return '';
+  if (me.role === 'parent') return waiting().map(x => `<section class="tell"><h3>${esc(kidName(x.kid))} asks to add this</h3><div>${askBody(x)}</div><div class="bar">${askButtons(x, '')}</div></section>`).join('');
+  const my = S.asks.filter(x => x.kid === me.kid && (x.state === 'asked' || Date.now() - (x.said || 0) < 14 * 864e5)).sort((a, b) => b.at - a.at);
+  return my.length ? `<section><h2>What you asked for</h2><ul class="evs">${my.map(x => { const e = x.state === 'yes' && S.events.find(y => y.id === x.id) || x; return `<li><div><b>${esc(e.title)}</b><small>${askWhen(e)}${e.place ? ' · ' + esc(e.place) : ''}</small><small><b>${x.state === 'asked' ? 'Waiting for Mom or Dad' : x.state === 'no' ? `${said(x)} said no` : `${said(x)} said yes${x.changed ? ', with a change' : ''}`}</b></small></div>${x.state === 'asked' ? `<button class="quiet" id="aw-${esc(x.id)}" data-do="unask" data-v="${esc(x.id)}" aria-label="Take back ${esc(x.title)}"${dis(!can())}>Take it back</button>` : ''}</li>`; }).join('')}</ul></section>` : '';
+}
+// Saves the answer and the event together, or neither. Firebase refuses it once someone has answered.
+function sayAsk(x, yes, event, changed = false) {
+  const { id, ...r } = copy(x), next = { ...r, state: yes ? 'yes' : 'no', by: me.name, said: Date.now(), changed };
+  let late = false; S.failed = false;
+  return save(() => db.many([...(yes ? [['events/' + id, event]] : []), ['requests/' + id, next]]).catch(e => { if (e?.code !== 'denied') throw e; late = true; }), null)?.then(() => {
+    if (late) toast('That was already answered or taken back.');
+    else if (!S.failed) {
+      toast(yes ? `${event.title} is on the calendar.` : `You said no to ${x.title}.`);
+      tellThem(x.kid, yes ? { title: `${said({ by: me.name })} said yes to ${event.title}`, body: `${askWhen(event)}. It’s on the calendar${changed ? ', with a change' : ''}.`, page: 'calendar', tag: 'ask-' + id } : { title: `${said({ by: me.name })} said no to ${x.title}`, body: `It was for ${askWhen(x)}.`, page: 'calendar', tag: 'ask-' + id });
+    }
+    const bad = S.failed; S.failed = false; return !bad;
+  });
+}
+const eventOf = x => ({ title: x.title, kids: x.kids, date: x.date, repeat: 'none', time: x.time, end: x.end, last: '', place: x.place, skip: [] });
+
 function openOffer(o) {
   S.pop = { offer: o.id };
   pop(`<h2 id="pop-h">${esc(kidName(o.helper))} would like to do your chore</h2><p class="big">${esc(o.name)}</p><p>If you say yes and ${esc(kidName(o.helper))} finishes it, ${money(takePay(o.week))} of your allowance goes to ${esc(kidName(o.helper))}. This week then doesn’t count as a full week, so there’s no spin and your streak starts over.</p><div class="bar"><button id="yes" data-do="answer" data-v="yes|${esc(o.id)}">Yes, ${esc(kidName(o.helper))} can do it</button><button id="nope" data-do="answer" data-v="no|${esc(o.id)}">No, I’ll do it</button><button class="quiet" id="later" data-do="shut">Decide later</button></div>`);
@@ -393,7 +425,7 @@ const hereId = () => S.here && A.idOf(myId(), S.here.endpoint);
 const alertsOn = () => S.devices.some(d => d.id === hereId());
 function alertBox() {
   if (!S.extras || !S.alerts.url) return '';
-  const what = me.kid ? 'when a brother or sister offers to do your chore, or answers your offer' : 'when a kid says their chores are done';
+  const what = me.kid ? `when a brother or sister offers to do your chore or answers your offer${S.asksOn ? ', and when Mom or Dad answers a calendar request' : ''}` : `when a kid says their chores are done${S.asksOn ? ' or asks to add something to the calendar' : ''}`;
   return `<section><h2>Alerts</h2>${alertsOn() ? `<p>Alerts are on for this device. You get one ${what}.</p><div class="bar"><button id="al-off" data-do="alertsOff">Turn them off here</button></div>`
     : !A.canPush() ? `<p>${A.isApple() ? 'On an iPhone or iPad, add this site to the home screen first, then open it from there and look here again.' : 'This browser can’t show alerts. Anything new still shows when you open the site.'}</p>`
     : `<p>Get an alert on this device ${what}.</p><div class="bar"><button id="al-on" data-do="alertsOn"${dis(!can() || S.asking)}>Turn on alerts here</button></div>`}</section>`;
@@ -427,7 +459,7 @@ const views = {
   },
 
   calendar() {
-    const m = S.month, first = monday(m + '-01'), now = today(), f = S.form, no = dis(!boss());
+    const m = S.month, first = monday(m + '-01'), now = today(), f = S.form, wish = f?.wish, no = dis(!(wish ? can() : boss()));
     const len = (num(shiftMonth(m, 1) + '-01') - num(first)), cells = Math.ceil(len / 7) * 7;
     const name = new Date(num(m + '-01') * 864e5).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const band = `<div class="week"><button class="arrow" id="mprev" data-do="month" data-v="-1" aria-label="Month before">‹</button><button class="arrow" id="mnext" data-do="month" data-v="1" aria-label="Month after">›</button><button id="mnow" data-do="month" data-v="0">Today</button></div><h1>${name}</h1><div class="week filter" style="margin:14px 0 0">${[{ id: '', name: 'Everyone' }, ...cfg().kids].map(k => `<button id="only-${k.id}" data-do="only" data-v="${k.id}" aria-pressed="${S.only === k.id}">${esc(k.name)}</button>`).join('')}</div>`;
@@ -438,13 +470,13 @@ const views = {
     const here = on(S.day, S.only), soon = span(now, 30, S.only).slice(0, 20);
     const saved = f?.id && S.events.find(e => e.id === f.id);
     const field = (k, label, type, extra = '') => `<label class="${type === 'text' ? '' : 'half'}">${label}<input type="${type}" id="f-${k}" data-ev="${k}" value="${esc(f[k] || '')}" autocomplete="off" ${extra}${no}></label>`;
-    const form = !f ? '' : `<h2 id="formhead">${f.id ? 'Change this event' : 'Add an event'}</h2><form id="evform" class="form" novalidate>${field('title', 'What is it?', 'text', 'maxlength="80" placeholder="Dentist, soccer practice"')}
+    const form = !f ? '' : `<h2 id="formhead">${f.id ? 'Change this event' : f.ask ? 'Change it, then add it' : wish ? 'Ask to add something' : 'Add an event'}</h2>${wish ? '<p>Mom and Dad get this, and it goes on the calendar once one of them says yes.</p>' : ''}<form id="evform" class="form" novalidate>${field('title', 'What is it?', 'text', 'maxlength="80" placeholder="Dentist, soccer practice"')}
       <fieldset><legend>Who is it for? Leave all empty for the whole family.</legend>${cfg().kids.map(k => `<label class="check"><input type="checkbox" id="f-kid-${k.id}" data-ev="kids" value="${k.id}"${f.kids.includes(k.id) ? ' checked' : ''}${no}>${esc(k.name)}</label>`).join('')}</fieldset>
-      ${field('date', f.repeat === 'none' ? 'Date' : 'First date', 'date')}<label class="half">Repeats<select id="f-repeat" data-ev="repeat"${no}>${Object.entries(REPEAT).map(([a, b]) => `<option value="${a}"${a === f.repeat ? ' selected' : ''}>${b}</option>`).join('')}</select></label>
-      ${field('time', 'Starts', 'time')}${field('end', 'Ends', 'time')}${field('last', f.repeat === 'none' ? 'Last day, if it runs several days' : 'Repeat until, if it stops', 'date')}${field('place', 'Place or note', 'text', 'maxlength="120"')}
+      ${field('date', f.repeat === 'none' ? 'Date' : 'First date', 'date')}${wish ? '' : `<label class="half">Repeats<select id="f-repeat" data-ev="repeat"${no}>${Object.entries(REPEAT).map(([a, b]) => `<option value="${a}"${a === f.repeat ? ' selected' : ''}>${b}</option>`).join('')}</select></label>`}
+      ${field('time', 'Starts', 'time')}${field('end', 'Ends', 'time')}${wish ? '' : field('last', f.repeat === 'none' ? 'Last day, if it runs several days' : 'Repeat until, if it stops', 'date')}${field('place', wish ? 'Where is it?' : 'Place or note', 'text', 'maxlength="120"')}
       ${saved && saved.repeat !== 'none' ? '<p class="soft">Changes here apply to every date in this series.</p>' : ''}
-      <div class="bar"><button class="go" id="f-save"${no}>Save</button><button type="button" id="f-cancel" data-do="cancel">Cancel</button>${saved && saved.repeat !== 'none' ? `<button type="button" id="f-skip" data-do="skip"${no}>Skip only ${nice(f.at)}</button>` : ''}${saved ? `<button type="button" class="quiet" id="f-del" data-do="remove"${no}>Delete${saved.repeat !== 'none' ? ' every date' : ''}</button>` : ''}</div></form>`;
-    return ['var(--p)', band, `<div class="two"><section><div class="month">${grid}</div></section><section>${form || `<h2>${LONG[dow(S.day)]}, ${nice(S.day)}</h2>${here.length ? `<ul class="evs">${here.map(e => evRow(e, S.day, 'a')).join('')}</ul>` : '<p class="soft">Nothing on this day.</p>'}${me.role === 'parent' ? `<div class="bar"><button class="go" id="f-new" data-do="fresh"${no}>Add an event</button></div>` : ''}`}<h2>Next 30 days</h2>${soon.length ? `<ul class="evs">${soon.map(([e, d]) => evRow(e, d, 'b', true)).join('')}</ul>` : '<p class="soft">Nothing coming up yet.</p>'}</section></div>`];
+      <div class="bar"><button class="go" id="f-save"${no}>${wish ? 'Ask Mom and Dad' : f.ask ? 'Add it to the calendar' : 'Save'}</button><button type="button" id="f-cancel" data-do="cancel">Cancel</button>${saved && saved.repeat !== 'none' ? `<button type="button" id="f-skip" data-do="skip"${no}>Skip only ${nice(f.at)}</button>` : ''}${saved ? `<button type="button" class="quiet" id="f-del" data-do="remove"${no}>Delete${saved.repeat !== 'none' ? ' every date' : ''}</button>` : ''}</div></form>`;
+    return ['var(--p)', band, `${f ? '' : askBar()}<div class="two"><section><div class="month">${grid}</div></section><section>${form || `<h2>${LONG[dow(S.day)]}, ${nice(S.day)}</h2>${here.length ? `<ul class="evs">${here.map(e => evRow(e, S.day, 'a')).join('')}</ul>` : '<p class="soft">Nothing on this day.</p>'}${me.role === 'parent' ? `<div class="bar"><button class="go" id="f-new" data-do="fresh"${no}>Add an event</button></div>` : S.asksOn ? `<div class="bar"><button class="go" id="f-ask" data-do="wish"${dis(!can())}>Ask to add something</button></div>` : ''}`}<h2>Next 30 days</h2>${soon.length ? `<ul class="evs">${soon.map(([e, d]) => evRow(e, d, 'b', true)).join('')}</ul>` : '<p class="soft">Nothing coming up yet.</p>'}</section></div>`];
   },
 
   chores() {
@@ -535,6 +567,7 @@ function paint() {
   $('nav div').style.gridTemplateColumns = `repeat(${links.filter(a => !a.hidden).length},minmax(0,1fr))`;
   const badge = (h, n) => { const a = $(`nav a[href="${h}"]`); if (a) a.classList.toggle('dot', !!n); };
   badge('#payday', S.extras && Object.keys(S.weeks).some(w => w >= cfg().start && cfg().kids.some(k => asked(w, k.id) > 0 && !okd(w, k.id))));
+  badge('#calendar', boss() && waiting().length);
   badge('#prizes', S.extras && cfg().kids.some(k => mine(k.id) && (nextSpin(k.id) || (me.kid && S.spins.some(s => s.kid === k.id && quizLeft(s))))));
   greet();
 }
@@ -562,12 +595,35 @@ function saveEvent() {
   if (f.last && (!okDate(f.last) || f.last < f.date)) return toast('The last day has to be on or after the first.');
   if (f.end && !f.time) return toast('Add a start time too, or clear the end time.');
   if (f.end && f.end <= f.time) return toast('The end time has to be after the start.');
+  if (f.wish) return sendAsk(f, title);
+  if (f.ask) {
+    const x = S.asks.find(y => y.id === f.ask && y.state === 'asked');
+    if (!x) { S.form = null; draw(); return toast('That was already answered or taken back.'); }
+    const event = { title, kids: f.kids, date: f.date, repeat: f.repeat, time: f.time || '', end: f.end || '', last: f.last || '', place: (f.place || '').trim(), skip: [] };
+    S.form = null; S.day = f.date; S.month = f.date.slice(0, 7); S.only = '';
+    const job = sayAsk(x, true, event, JSON.stringify(event) !== JSON.stringify(eventOf(x)));
+    if (!job) { S.form = f; return draw(); } // offline: keep what was typed
+    return void job.then(ok => { if (!ok) { S.form ||= f; draw(); } });
+  }
   const old = f.id && S.events.find(e => e.id === f.id), ref = f.id ? db.doc('events/' + f.id) : db.collection('events').doc();
   const next = { title, kids: f.kids, date: f.date, repeat: f.repeat, time: f.time || '', end: f.end || '', last: f.last || '', place: (f.place || '').trim(), skip: old?.skip || [] };
   S.failed = false; S.form = null; S.day = f.id && falls(next, f.at) ? f.at : f.date; S.month = S.day.slice(0, 7);
   if (S.only && next.kids.length && !next.kids.includes(S.only)) S.only = '';
   save(() => ref.set(next), old ? `Changed ${title}.` : `Added ${title}.`, () => save(() => old ? ref.set(bare(old)) : ref.delete(), old ? 'Put back.' : 'Removed.'))
     ?.then(() => { if (S.failed) { S.failed = false; S.form ||= f; draw(); } });
+}
+function sendAsk(f, title) {
+  if (f.date < today()) return toast('Pick today or a later day.');
+  if (S.asks.filter(x => x.kid === me.kid && x.state === 'asked').length >= 8) return toast('You have 8 waiting already. Wait for an answer first.');
+  const id = `${me.kid}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const x = { kid: me.kid, title, kids: f.kids, date: f.date, time: f.time || '', end: f.end || '', place: (f.place || '').trim(), state: 'asked', at: Date.now() };
+  S.failed = false; S.form = null; S.day = f.date; S.month = f.date.slice(0, 7);
+  const job = save(() => db.doc('requests/' + id).set(x), 'Asked. You’ll see the answer here.');
+  if (!job) { S.form = f; return draw(); }
+  job.then(() => {
+    if (S.failed) { S.failed = false; S.form ||= f; return draw(); }
+    tellThem('parent', { title: `${kidName(me.kid)} asks to add to the calendar`, body: `${title}. ${askWhen(x)}. Tap to answer.`, page: 'calendar', tag: 'ask-' + id });
+  });
 }
 const bare = ({ id, ...e }) => copy(e);
 async function loadAll(text) {
@@ -691,6 +747,11 @@ const acts = {
   day(v) { S.day = v; S.month = v.slice(0, 7); if (S.form && !S.form.id) S.form.date = v; else S.form = null; draw(); },
   only(v) { S.only = v; draw(); },
   fresh() { S.form = { title: '', kids: S.only ? [S.only] : [], date: S.day, repeat: 'none', time: '', end: '', last: '', place: '' }; draw(); setTimeout(() => $('#f-title')?.focus(), 60); },
+  wish() { S.form = { wish: true, title: '', kids: [me.kid], date: S.day < today() ? today() : S.day, repeat: 'none', time: '', end: '', last: '', place: '' }; draw(); setTimeout(() => $('#f-title')?.focus(), 60); },
+  unask(id) { const x = S.asks.find(y => y.id === id); if (x) save(() => db.doc('requests/' + id).delete(), `Took back ${x.title}.`); },
+  askYes(id) { const x = S.asks.find(y => y.id === id); pop(''); if (x) sayAsk(x, true, eventOf(x)); },
+  askNo(id) { const x = S.asks.find(y => y.id === id); pop(''); if (x) sayAsk(x, false); },
+  askChange(id) { const x = S.asks.find(y => y.id === id); pop(''); if (!x) return; S.form = { ...eventOf(x), ask: id }; S.day = x.date; S.month = x.date.slice(0, 7); location.hash = 'calendar'; draw(); setTimeout(() => { $('#formhead')?.scrollIntoView?.({ block: 'center' }); }, 60); },
   edit(v) { const [id, d] = v.split('|'), e = S.events.find(x => x.id === id); if (!e) return; S.form = { ...copy(e), at: d }; draw(); setTimeout(() => $('#formhead')?.scrollIntoView?.({ block: 'center' }), 60); },
   cancel() { S.form = null; draw(); },
   skip() { const { id, at: d } = S.form, e = S.events.find(x => x.id === id); if (!e) return; S.form = null; save(() => db.doc('events/' + id).update({ skip: [...(e.skip || []), d] }), `Skipped ${e.title} on ${nice(d)}.`, () => save(() => db.doc('events/' + id).update({ skip: e.skip || [] }), 'Put back.')); },
@@ -850,6 +911,14 @@ function startExtras() {
     db.collection('questions').onSnapshot(s => { S.questions = s.docs.map(d => ({ ...d.data(), id: d.id })); qs = 1; both(); draw(); }, () => {});
     db.collection('answers').onSnapshot(s => { S.keys = Object.fromEntries(s.docs.map(d => [d.id, d.data().a])); ks = 1; both(); draw(); }, () => {});
   }
+  // So did calendar requests
+  let tidy = me.role === 'parent';
+  db.collection('requests').onSnapshot(s => {
+    S.asks = s.docs.map(d => ({ ...d.data(), id: d.id, kids: d.data().kids || [] })); if (!s.metadata.fromCache) S.asksOn = true;
+    if (S.pop?.ask && !waiting().some(x => x.id === S.pop.ask)) pop(''); // the other parent answered, or the kid took it back
+    if (tidy && S.asksOn) { tidy = false; for (const x of S.asks) if (x.state !== 'asked' && Date.now() - (x.said || 0) > 60 * 864e5) db.doc('requests/' + x.id).delete().catch(() => {}); } // the event itself stays
+    draw();
+  }, () => {});
   db.doc('config/sweeps').onSnapshot(s => { S.sweeps = s.exists ? s.data() : {}; draw(); }, () => {});
   db.doc('config/alerts').onSnapshot(s => { S.alerts = s.exists ? s.data() : {}; draw(); }, () => {});
   A.current().then(sub => { S.here = sub; draw(); }, () => {});

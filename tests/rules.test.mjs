@@ -100,6 +100,24 @@ await spun('k1', '2027-01-04'); await yes(open1(dad, '2027-01-04_k1', 'k1', 'q1'
 
 await no(setDoc(doc(kid, 'photos/2027_0'), { data: 'x' })); await yes(setDoc(doc(dad, 'photos/2027_0'), { data: 'x' })); await yes(getDocs(collection(kid, 'photos'))); await no(getDocs(collection(other, 'photos')));
 
+// Calendar requests
+const R = 'requests/k0_abcdefgh1', ask = { kid: 'k0', title: 'Soccer', kids: ['k0'], date: '2027-01-09', time: '10:00', end: '', place: 'Park', state: 'asked', at: 1 }, ev = { title: 'Soccer', kids: ['k0'], date: '2027-01-09' };
+for (const bad of [{ kid: 'k1' }, { state: 'yes' }, { title: '' }, { title: 'x'.repeat(81) }, { title: 5 }, { place: 'x'.repeat(121) }, { date: 'soon' }, { time: '9' }, { kids: ['zed'] }, { kids: 'k0' }, { by: 'dad' }, { at: 'x' }]) await no(setDoc(doc(kid, R), { ...ask, ...bad }));
+await no(setDoc(doc(kid, 'requests/k1_abcdefgh1'), ask)); await no(setDoc(doc(kid, 'requests/anything'), ask)); await no(setDoc(doc(kid2, R), ask)); await no(setDoc(doc(other, R), ask)); await no(setDoc(doc(out, R), ask));
+await yes(setDoc(doc(kid, R), ask)); await yes(getDocs(collection(kid, 'requests'))); await yes(getDocs(collection(dad, 'requests'))); await no(getDocs(collection(other, 'requests')));
+await no(setDoc(doc(kid, R), { state: 'yes' }, merge)); await no(setDoc(doc(kid, R), { title: 'Other' }, merge)); await no(setDoc(doc(kid2, R), { state: 'yes' }, merge)); await no(deleteDoc(doc(kid2, R)));
+const answer = (db, id, state, event, more = {}) => { const b = writeBatch(db); if (event) b.set(doc(db, 'events/' + id), event); b.set(doc(db, 'requests/' + id), { state, by: 'dad', said: 2, changed: false, ...more }, merge); return b.commit(); };
+await no(answer(kid, 'k0_abcdefgh1', 'yes', ev)); await no(answer(kid, 'k0_abcdefgh1', 'yes'));            // a kid can't say yes or reach the calendar
+await no(answer(dad, 'k0_abcdefgh1', 'yes')); await no(answer(dad, 'k0_abcdefgh1', 'maybe', ev)); await no(answer(dad, 'k0_abcdefgh1', 'yes', ev, { kid: 'k1' }));
+const mom = as('m', 'mom@example.com'), both = await Promise.allSettled([answer(dad, 'k0_abcdefgh1', 'yes', ev), answer(mom, 'k0_abcdefgh1', 'yes', { ...ev, title: 'Changed' })]);
+if (both.filter(x => x.status === 'fulfilled').length !== 1) throw new Error('two parents answered');
+const kept = (await getDocs(collection(dad, 'events'))).docs.filter(d => /Soccer|Changed/.test(d.data().title)); if (kept.length !== 1) throw new Error('added twice');
+await no(answer(mom, 'k0_abcdefgh1', 'no')); await no(deleteDoc(doc(kid, R))); await no(setDoc(doc(kid, R), ask));
+await yes(deleteDoc(doc(dad, R))); await no(setDoc(doc(kid, R), ask));                                      // an id already on the calendar can't be asked for again
+const R2 = 'requests/k0_abcdefgh2'; await yes(setDoc(doc(kid, R2), ask)); await no(deleteDoc(doc(dad, R2))); await yes(deleteDoc(doc(kid, R2)));
+await no(answer(dad, 'k0_abcdefgh2', 'yes', ev)); if ((await getDoc(doc(dad, 'events/k0_abcdefgh2'))).exists()) throw new Error('added after it was taken back');
+await yes(setDoc(doc(kid, R2), { ...ask, time: '', place: '', kids: [] })); await yes(answer(mom, 'k0_abcdefgh2', 'no')); await no(answer(dad, 'k0_abcdefgh2', 'yes', ev)); await no(deleteDoc(doc(kid, R2)));
+
 // Alerts
 const dev = { who: 'k0', endpoint: 'https://x', p256dh: 'a', auth: 'b' };
 await yes(setDoc(doc(kid, 'devices/k0_1'), dev)); await no(setDoc(doc(kid, 'devices/parent_1'), { ...dev, who: 'parent' })); await no(setDoc(doc(kid, 'devices/k1_1'), dev)); await no(setDoc(doc(kid2, 'devices/k0_1'), { ...dev, who: 'k1' })); await no(deleteDoc(doc(kid2, 'devices/k0_1'))); await yes(deleteDoc(doc(kid, 'devices/k0_1'))); await yes(setDoc(doc(dad, 'devices/parent_1'), { ...dev, who: 'parent' }));

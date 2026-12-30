@@ -90,6 +90,25 @@ service cloud.firestore {
       allow delete: if kid() != '' && resource.data.helper == kid() && resource.data.state == 'asked';
     }
 
+    // Asking for something on the calendar. A kid can ask only as themselves and take it back while
+    // it waits. Only a parent answers, once, and a yes has to come with the event itself.
+    match /requests/{id} {
+      function new() { return request.resource.data; }
+      function hour(t) { return t is string && t.matches('^([0-2][0-9]:[0-5][0-9])?$'); }
+      allow read: if family();
+      allow create: if kid() != '' && new().kid == kid() && id.matches('^' + kid() + '_[a-z0-9]{8,24}$')
+        && new().keys().hasOnly(['kid', 'title', 'kids', 'date', 'time', 'end', 'place', 'state', 'at'])
+        && new().title is string && new().title.size() > 0 && new().title.size() <= 80
+        && new().place is string && new().place.size() <= 120
+        && new().date is string && new().date.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$') && hour(new().time) && hour(new().end)
+        && new().kids is list && new().kids.hasOnly(['k0', 'k1', 'k2']) && new().state == 'asked' && new().at is number
+        && !exists(/databases/$(database)/documents/events/$(id));
+      allow update: if parent() && resource.data.state == 'asked'
+        && new().diff(resource.data).affectedKeys().hasOnly(['state', 'by', 'said', 'changed'])
+        && (new().state == 'no' || (new().state == 'yes' && existsAfter(/databases/$(database)/documents/events/$(id))));
+      allow delete: if (kid() != '' && resource.data.kid == kid() && resource.data.state == 'asked') || (parent() && resource.data.state != 'asked');
+    }
+
     // Phones and tablets that asked for alerts. Each person adds and removes only their own.
     match /devices/{id} {
       allow read: if family();
