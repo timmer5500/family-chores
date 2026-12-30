@@ -400,7 +400,28 @@ const PICTURES = [
   { src: 'img/waterpark.svg', alt: 'A drawing of a waterpark with two big slides', credit: 'A drawing, not the real park.' },
   { src: 'img/wilderness.jpg', alt: 'The entrance of the resort, with red wooden walls and green roofs', credit: 'Photo: <a href="https://commons.wikimedia.org/wiki/File:Wilderness_Waterpark_Resort_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Corey Coyle</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>, cropped and softened.' }
 ];
-const sweepOf = year => ({ prize: '', text: '', park0: '', park1: '', ...PRIZES[year], ...S.sweeps['y' + year] });
+// One winner is drawn, and that kid's own share of the year's chores decides the prize. It is counted as
+// Payday counts: excused and mulligan chores are done, and one taken over by a brother or sister is missed
+// only if they didn't finish it. A week counts once it's over or approved, in the year its Monday falls in.
+function yearShare(year, kid) {
+  const now = monday(today()); let done = 0, all = 0;
+  for (const [w] of counted()) if (+w.slice(0, 4) === year && (w < now || okd(w, kid))) { const q = score(w, kid); done += q.done; all += q.done + q.missed; }
+  return { done, all };
+}
+const level = ({ done, all }) => done * 4 > all * 3 || !all ? 'prize' : done * 2 > all ? 'mid' : 'low'; // over 75%, over 50%, or less
+const percent = ({ done, all }) => Math.round(done / all * 1000) / 10 + '%';
+const small = t => t ? t[0].toLowerCase() + t.slice(1) : 'a surprise';
+const LEVELS = { prize: 'Over 75% of chores done', mid: 'Over 50%, up to 75%', low: '50% or less' };
+function standings(year, w) {
+  const rows = cfg().kids.map(k => ({ k, q: yearShare(year, k.id) }));
+  if (!rows.some(x => x.q.all)) return '<p>Nothing is counted yet. The first week counts once it’s over or a parent approves it.</p>';
+  return `<div class="race">${rows.map(({ k, q }) => {
+    if (!q.all) return `<div style="--c:${colour(k.id)}"><b>${esc(k.name)}</b><small class="soft">Nothing is counted yet.</small></div>`;
+    const at = level(q), up = at === 'mid' ? 3 * q.all - 4 * q.done + 1 : at === 'low' ? q.all - 2 * q.done + 1 : 0; // chores to finish without a miss
+    return `<div style="--c:${colour(k.id)}"><b>${esc(k.name)}</b><b class="sum">${percent(q)}</b><div class="track marks"><i style="width:${q.done / q.all * 100}%"></i></div><small><b>In line for ${esc(small(w[at]))}</b></small><small class="soft">${q.done} of ${q.all} chores done this year.${up && !w.winner && year === yearOf(Date.now()) ? ` Finish the next ${up === 1 ? 'one' : up + ' without a miss'} to reach ${esc(small(w[at === 'mid' ? 'prize' : 'mid']))}.` : ''}</small></div>`;
+  }).join('')}<p class="soft">The lines on each bar are 50% and 75%. A mulligan or a chore a parent excused counts as done.</p></div>`;
+}
+const sweepOf = year => ({ prize: '', text: '', park0: '', park1: '', mid: '$100', low: 'A key chain with Dad’s face on it that says “Good luck next year”', ...PRIZES[year], ...S.sweeps['y' + year] });
 const totals = (year, n) => `<div class="tally">${cfg().kids.map(k => `<div style="--c:${colour(k.id)}"><span>${esc(k.name)}</span><b>${n[k.id] || 0}</b><small>${n[k.id] === 1 ? 'entry' : 'entries'}</small></div>`).join('')}</div>`;
 function park(year, i, w, par) {
   const name = w['park' + i]; if (!name && !par) return '';
@@ -411,11 +432,15 @@ function park(year, i, w, par) {
 function sweepPage(year) {
   const w = sweepOf(year), n = entries(year), sum = Object.values(n).reduce((a, b) => a + b, 0), open = today() >= `${year}-12-01`, par = me.role === 'parent', no = dis(!can());
   const field = (k, label, max) => `<label>${label}<input id="sw-${k}-${year}" data-set="sweep" data-v="${year}|${k}" maxlength="${max}" autocomplete="off" value="${esc(w[k])}"${no}></label>`;
-  return `${w.winner ? `<section class="tell"><p class="big">${esc(kidName(w.winner.kid))} won!</p><p class="soft">Drawn ${nice(w.winner.on)}.</p>${par ? `<button class="quiet" id="undraw-${year}" data-do="undraw" data-v="${year}"${no}>Undo the drawing</button>` : ''}</section>` : ''}
-    <h2>What the winner gets</h2><p class="big">${w.prize ? esc(w.prize) : 'Still a surprise'}</p>${w.text ? `<p>${esc(w.text)}</p>` : ''}<div class="parks">${park(year, 0, w, par)}${w.park0 && w.park1 ? '<b class="or">or</b>' : ''}${park(year, 1, w, par)}</div>
+  return `${w.winner ? `<section class="tell"><p class="big">${esc(kidName(w.winner.kid))} won ${esc(small(w.winner.prize || w.prize))}!</p><p class="soft">Drawn ${nice(w.winner.on)}${w.winner.all ? `, with ${percent(w.winner)} of chores done` : ''}.</p>${par ? `<button class="quiet" id="undraw-${year}" data-do="undraw" data-v="${year}"${no}>Undo the drawing</button>` : ''}</section>` : ''}
+    <h2>What the winner gets</h2><p>One name is drawn. The share of their own chores that kid did in ${year} decides the prize.</p>
+    <section class="level"><h3>${LEVELS.prize}</h3><p class="big">${w.prize ? esc(w.prize) : 'Still a surprise'}</p>${w.text ? `<p>${esc(w.text)}</p>` : ''}<div class="parks">${park(year, 0, w, par)}${w.park0 && w.park1 ? '<b class="or">or</b>' : ''}${park(year, 1, w, par)}</div></section>
+    <div class="levels">${['mid', 'low'].map(k => `<section class="level"><h3>${LEVELS[k]}</h3><p class="big">${esc(w[k] || 'Still a surprise')}</p></section>`).join('')}</div>
+    <h2>Where everyone stands</h2>${standings(year, w)}
     <h2>How it works</h2><p>Entries come from the wheel and from Knowledge questions. Each one is another chance in the drawing${w.winner ? '' : `, which opens December 1, ${year}`}.</p>
     ${par && !w.winner ? `<div class="bar"><button id="draw-${year}" data-do="drawing" data-v="${year}"${dis(!can() || !open || !sum)}>Draw the ${year} winner</button></div>` : ''}
-    ${par ? `<h2>Change the prize</h2><div class="rows card-pad">${field('prize', 'Prize', 80)}${field('text', 'Details', 240)}${field('park0', 'First choice', 60)}${field('park1', 'Second choice', 60)}</div>` : ''}`;
+    ${par && !w.winner ? '<p class="soft">The prize goes by the chores counted on the day you draw, so draw after the year’s last week.</p>' : ''}
+    ${par ? `<h2>Change the prizes</h2><div class="rows card-pad">${field('prize', 'Grand prize, over 75%', 80)}${field('text', 'Details', 240)}${field('park0', 'First choice', 60)}${field('park1', 'Second choice', 60)}${field('mid', 'Over 50%, up to 75%', 80)}${field('low', '50% or less', 80)}</div>` : ''}`;
 }
 
 // ---------- Alerts on phones and tablets ----------
@@ -444,7 +469,7 @@ const views = {
   sweeps() {
     const year = yearOf(Date.now()), last = year - 1, w = sweepOf(last), past = Object.keys(entries(last)).length && !w.winner; // last year's page stays until its winner is drawn
     const show = past ? last : year;
-    return ['var(--p)', `<h1>${show} sweepstakes</h1>${totals(show, entries(show))}`, sweepPage(show) + (past || !w.winner ? '' : `<h2>${last} winner</h2><p>${esc(kidName(w.winner.kid))} won ${esc(w.prize.toLowerCase())}.</p>`)];
+    return ['var(--p)', `<h1>${show} sweepstakes</h1>${totals(show, entries(show))}`, sweepPage(show) + (past || !w.winner ? '' : `<h2>${last} winner</h2><p>${esc(kidName(w.winner.kid))} won ${esc(small(w.winner.prize || w.prize))}.</p>`)];
   },
 
   prizes() {
@@ -724,7 +749,7 @@ const acts = {
   qDrop(id) { const x = S.questions.find(y => y.id === id), a = S.keys[id], was = copy(quizSet()); S.qForm = null; if (x) save(() => db.many([['questions/' + id, null], ['answers/' + id, null], ['config/quiz', { ...quizSet(), ids: quizSet().ids.filter(i => i !== id) }]]), 'Question deleted.', () => save(() => db.many([['questions/' + id, { subject: x.subject, q: x.q, options: x.options }], ['answers/' + id, { a }], ['config/quiz', was]]), 'Put back.')); else draw(); },
   used(id) { const s = S.spins.find(x => x.id === id), was = s.used || ''; save(() => db.doc('spins/' + id).update({ used: was ? '' : today() }), was ? 'Marked as not used.' : 'Marked as used.', () => save(() => db.doc('spins/' + id).update({ used: was }), 'Put back.')); },
   void(id) { save(() => db.doc('spins/' + id).update({ void: true }), 'Prize cancelled.', () => save(() => db.doc('spins/' + id).update({ void: false }), 'Put back.')); },
-  drawing(y) { const n = entries(+y), kid = pickWinner(n); if (kid) save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: { kid, on: today(), entries: n } } }), `${kidName(kid)} won the ${y} sweepstakes!`); },
+  drawing(y) { const n = entries(+y), kid = pickWinner(n); if (!kid) return; const q = yearShare(+y, kid), won = sweepOf(+y)[level(q)]; save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: { kid, on: today(), entries: n, ...q, level: level(q), prize: won } } }), `${kidName(kid)} won ${small(won)}!`); },
   dropPhoto(id) { const data = S.photos[id]; save(() => db.doc('photos/' + id).delete(), 'Photo removed.', () => save(() => db.doc('photos/' + id).set({ data }), 'Put back.')); },
   undraw(y) { const was = S.sweeps['y' + y].winner; save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: null } }), 'Drawing undone.', () => save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: was } }), 'Put back.')); },
   wAdd() { setWheel(w => { w.slices.push({ id: 'w' + Date.now().toString(36), name: 'New prize', kind: 'other', odds: 5, amount: 0 }); }, 'Added. Type its name.'); },

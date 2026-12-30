@@ -5,6 +5,8 @@ A small website for a family's weekly chores, allowance and calendar. Each perso
 - **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, answer Knowledge questions, and offer to take over a chore on Sundays, and ask for something to go on the calendar. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
 - **Parents** do everything, including approving weeks, recording payments, answering calendar requests, events and setup. A request goes on the calendar only when a parent says yes.
 
+The yearly sweepstakes draws one winner. The share of their own chores that kid did in the year decides the prize: over 75%, over 50%, or less. The counting is the same as on Payday.
+
 GitHub Pages serves these files. Firebase holds the logins and the saved chores. **Keep names, logins and passwords out of this repository, because it is public.**
 
 ## Set up
