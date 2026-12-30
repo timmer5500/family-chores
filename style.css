@@ -96,5 +96,6 @@ nav a[aria-current]{background:var(--act);color:var(--onact)}
 .kid3{display:grid;gap:10px}
 #login{max-width:420px;margin:0 auto;padding:28px 16px;display:grid;gap:14px}#login .bad{color:#b3203c;font-weight:700}
 :root[data-theme=dark] #login .bad{color:#ff9fb0}@media(prefers-color-scheme:dark){#login .bad{color:#ff9fb0}}
+details{margin-top:28px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
 textarea{width:100%;min-height:140px;font:15px/1.4 monospace;color:inherit;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:10px}
 footer{max-width:1000px;margin:36px auto 0;padding:0 max(16px,3vw);color:var(--soft);font-size:15px}

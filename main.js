@@ -1,9 +1,20 @@
-import { firebaseConfig, LOGIN_DOMAIN } from './firebase-config.js';
 import { initializeApp } from './vendor/firebase-app.js';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, signOut } from './vendor/firebase-auth.js';
 import * as f from './vendor/firebase-firestore.js';
 import { makeStore } from './store.js';
 import { start } from './app.js';
+
+// People sign in with a short name such as "dad". This is added after it to make the
+// address Firebase needs. No mail is ever sent there.
+const LOGIN_DOMAIN = 'example.com';
+
+// firebase-config.txt holds whatever Firebase shows for the web app, pasted as it is.
+async function readConfig() {
+  const r = await fetch('firebase-config.txt', { cache: 'no-cache' }), text = r.ok ? await r.text() : '';
+  const pick = k => text.match(new RegExp(`\\b${k}["']?\\s*:\\s*["']([^"']+)["']`))?.[1] || '';
+  return Object.fromEntries(['apiKey', 'authDomain', 'projectId', 'appId'].map(k => [k, pick(k)]));
+}
+const firebaseConfig = await readConfig().catch(() => ({}));
 
 const $ = q => document.querySelector(q);
 const note = t => { $('#note').hidden = !t; $('#note p').textContent = t || ''; };

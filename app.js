@@ -14,13 +14,14 @@ const nice = s => new Date(num(s) * 864e5).toLocaleDateString('en-US', { month: 
 // ---------- Starting setup. It is saved only when someone changes something ----------
 const START = '2026-12-28';
 const DEFAULT = {
-  kids: [{ id: 'k0', name: 'Kid 1 (9)' }, { id: 'k1', name: 'Kid 2 (11)' }, { id: 'k2', name: 'Kid 3 (13)' }],
+  kids: [{ id: 'k0', name: 'Kid 1' }, { id: 'k1', name: 'Kid 2' }, { id: 'k2', name: 'Kid 3' }],
   amount: 10, dock: 2, mull: true, sPer: 2, sAfter: 4, sGrow: true, sCap: 0, start: START, shift: 0,
   dish: ['k0', 'k1', 'k2', 'k0', 'k1', 'k2', 'p'], dishRotate: false,
   chores: [
     { id: 'garbage', name: 'Garbage and recycling', who: 'rotate', day: -1 },
-    { id: 'bathroom', name: 'Clean the bathroom', who: 'rotate', day: -1 },
     { id: 'vacuum', name: 'Vacuum', who: 'rotate', day: -1 },
+    { id: 'bathshared', name: 'Clean your shared bathroom', who: 'k0+k2', day: -1 },
+    { id: 'bathown', name: 'Clean your bathroom', who: 'k1', day: -1 },
     { id: 'room', name: 'Tidy your room', who: 'all', day: -1 },
     { id: 'laundry', name: 'Do your own laundry', who: 'all', day: -1 }
   ]
@@ -227,7 +228,7 @@ const views = {
     const nights = c.dish.map((k, i) => `<label>${LONG[i]}<select id="dish-${i}" data-set="dish" data-v="${i}"${no}>${[...c.kids.map(q => [q.id, q.name]), ['p', 'Mom and Dad']].map(([a, b]) => `<option value="${a}"${a === k ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`).join('');
     const rows = c.chores.map(x => `<div class="row"><label>Chore<input id="cn-${esc(x.id)}" data-set="cname" data-v="${esc(x.id)}" maxlength="60" value="${esc(x.name)}"${no}></label><label>Who<select id="cw-${esc(x.id)}" data-set="cwho" data-v="${esc(x.id)}"${no}>${whoOpts(x.who)}</select></label><label>When<select id="cd-${esc(x.id)}" data-set="cday" data-v="${esc(x.id)}"${no}>${dayOpts(x.day)}</select></label><button class="quiet" id="cx-${esc(x.id)}" data-do="drop" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}"${no}>Remove</button>${x.who === 'rotate' ? `<p class="soft">This week: ${esc(kidName(jobKid(c, now, x.id)))}</p>` : ''}</div>`).join('');
     const d = S.draft;
-    return S.ready && !S.cfg && !Object.keys(S.weeks).length ? ['var(--p)', '<h1>Set up your family</h1><p class="lead">Paste the setup text once, or start from a blank chart and fill it in yourself.</p>', `<form id="load" class="rows" style="margin-top:20px"><label>Setup text<textarea id="load-text" spellcheck="false" autocomplete="off"></textarea></label><div class="bar"><button class="go">Load it</button><button type="button" id="blank" data-do="blank">Start blank</button></div></form>`] : ['var(--p)', '<h1>Setup</h1><p class="lead">Changes save as you make them and apply from this week on.</p>',
+    return S.ready && !S.cfg && !Object.keys(S.weeks).length ? ['var(--p)', '<h1>Set up your family</h1><p class="lead">Type the kids’ names in the same order as their logins in the Firebase rules. Chores and amounts can be changed after this.</p>', `<form id="names" style="margin-top:20px"><div class="kid3">${c.kids.map((k, i) => `<label>${['First', 'Second', 'Third'][i]} kid<input id="first-${k.id}" maxlength="24" autocomplete="off"></label>`).join('')}</div><div class="bar"><button class="go">Start the chart</button></div></form><details><summary>I have saved setup text</summary><form id="load" class="rows" style="margin-top:10px"><label>Setup text<textarea id="load-text" spellcheck="false" autocomplete="off"></textarea></label><div class="bar"><button>Load it</button></div></form></details>`] : ['var(--p)', '<h1>Setup</h1><p class="lead">Changes save as you make them and apply from this week on.</p>',
       `<h2>Kids and allowance</h2><div class="kid3">${c.kids.map((k, i) => `<label>Kid ${i + 1}<input id="kn-${k.id}" data-set="kname" data-v="${k.id}" maxlength="24" autocomplete="off" value="${esc(k.name)}"${no}></label>`).join('')}<label>Allowance for a full week, in dollars<input id="amount" data-set="amount" inputmode="decimal" autocomplete="off" value="${esc(c.amount)}"${no}></label><label>Dollars off for each missed chore<input id="dock" data-set="dock" inputmode="decimal" autocomplete="off" value="${esc(dock(c))}"${no}></label></div>
       <h2>Streak bonus and mulligans</h2><div class="kid3"><label>Bonus for a full week, in dollars<input id="sPer" data-set="rule" data-v="sPer" inputmode="decimal" autocomplete="off" value="${esc(rule('sPer'))}"${no}></label><label>Full weeks in a row before it starts<input id="sAfter" data-set="rule" data-v="sAfter" inputmode="numeric" autocomplete="off" value="${esc(rule('sAfter'))}"${no}></label><label>Most the bonus can reach, 0 for no limit<input id="sCap" data-set="rule" data-v="sCap" inputmode="decimal" autocomplete="off" value="${esc(rule('sCap'))}"${no}></label></div><p class="soft">Weekly bonus after ${rule('sAfter')} full weeks: ${[1, 2, 3, 4].map(i => money(bonusFor(rule('sAfter') + i - 1, cfg()))).join(', ')} and so on.</p><label class="check"><input type="checkbox" id="sGrow" data-set="flag" data-v="sGrow"${rule('sGrow') ? ' checked' : ''}${no}>The bonus grows with each full week in a row</label><label class="check"><input type="checkbox" id="mull" data-set="flag" data-v="mull"${rule('mull') ? ' checked' : ''}${no}>Each kid gets one mulligan a month</label>
       <h2>Dish nights</h2><div class="bar"><span>Nights for Mom and Dad:</span><button id="p1" data-do="nights" data-v="1"${no}>One, Sunday</button><button id="p2" data-do="nights" data-v="2"${no}>Two, Saturday and Sunday</button></div><div class="nights">${nights}</div><label class="check"><input type="checkbox" id="drot" data-set="drot"${c.dishRotate ? ' checked' : ''}${no}>Move the kids’ nights to the next kid each week</label>
@@ -289,7 +290,6 @@ async function loadAll(text) {
   }, 'Your family’s setup is loaded.');
 }
 const acts = {
-  blank() { setCfg(() => {}, null); },
   month(v) { S.month = +v ? shiftMonth(S.month, +v) : today().slice(0, 7); if (!+v) S.day = today(); draw(); },
   day(v) { S.day = v; S.month = v.slice(0, 7); if (S.form && !S.form.id) S.form.date = v; else S.form = null; draw(); },
   only(v) { S.only = v; draw(); },
@@ -361,6 +361,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ma
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'load') return void loadAll($('#load-text').value);
+  if (e.target.id === 'names') {
+    const names = cfg().kids.map(k => $('#first-' + k.id).value.trim());
+    if (names.some(n => !n)) return toast('Type all three names first.');
+    document.activeElement?.blur?.();
+    return void setCfg(c => { c.kids.forEach((k, i) => { k.name = names[i]; }); }, null);
+  }
   if (e.target.id === 'evform') { if (typing()) document.activeElement.blur(); return saveEvent(); }
   const name = $('#add-name').value.trim(), who = $('#add-who').value, day = +$('#add-day').value;
   if (!name) return toast('Type the chore’s name first.');

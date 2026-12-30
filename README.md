@@ -15,13 +15,13 @@ Firebase (console.firebase.google.com), on the free Spark plan:
 2. **Firestore Database**: create a database in production mode. On its **Rules** tab, paste your filled-in copy of `firestore.rules` and publish.
 3. **Authentication**: turn on the **Email/Password** sign-in method. Under **Settings**, then **User actions**, turn off letting people create or delete accounts.
 4. **Authentication**, then **Users**: add one user per person. The address is their short name plus `@example.com`, such as `dad@example.com`, and must match the rules. Choose a different password for each person.
-5. **Project settings**, then **Your apps**: add a web app (no Firebase Hosting) and copy its settings into `firebase-config.js`.
+5. **Project settings**, then **Your apps**: add a web app (no Firebase Hosting). Copy the settings it shows and paste them over the line in `firebase-config.txt`. Those settings only say which project to use, so they can be public. The logins and `firestore.rules` protect the data.
 
 GitHub:
 
 6. **Settings**, then **Pages**: deploy from a branch, `main`, folder `/ (root)`.
 
-Then open the site as a parent, and paste the setup text or start blank.
+Then open the site, sign in as a parent and type the kids' names, in the same order as their logins in the rules.
 
 **Forgotten password:** delete that user in Firebase and add them again with the same address. Their chores and money stay.
 
