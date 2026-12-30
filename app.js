@@ -85,7 +85,8 @@ function bonusFor(before, c) { const k = before + 1 - rule('sAfter', c); if (k <
 const bonus = (mon, kid) => isFull(mon, kid) ? bonusFor(streak(mon, kid), weekCfg(mon)) : 0;
 const pay = (mon, kid) => { const q = score(mon, kid); return cents(earn(mon, q) + helped(mon, q) + bonus(mon, kid)); };
 const won = kid => S.spins.filter(s => s.kid === kid && !s.void && prize(s)?.kind === 'money').reduce((t, s) => t + prize(s).amount, 0);
-const total = kid => cents(won(kid) + Object.values(S.weeks).reduce((t, w) => t + (w.approved?.[kid]?.amount || 0), 0));
+const counted = () => Object.entries(S.weeks).filter(([w]) => w >= cfg().start); // nothing before the first week counts
+const total = kid => cents(won(kid) + counted().reduce((t, [, w]) => t + (w.approved?.[kid]?.amount || 0), 0));
 const asked = (mon, kid) => S.weeks[mon]?.asked?.[kid] || 0; // when a kid said it's all done, or -1 once a parent sends it back
 
 const cents = n => Math.round(n * 100) / 100;
@@ -372,7 +373,7 @@ const views = {
     }).join('');
     const bals = cfg().kids.map(k => { const b = balance(k.id), v = S.draft['pay-' + k.id] ?? (b > 0 ? b : ''); return `<section class="card" style="--c:${colour(k.id)}"><h3>${esc(k.name)}</h3><div><p class="big">${money(b)}</p><p class="soft">earned and not paid out yet</p><div class="pay"><label>Amount you gave<input id="pay-${k.id}" data-draft inputmode="decimal" autocomplete="off" value="${esc(v)}"${dis(!can() || b <= 0)}></label><button id="paid-${k.id}" data-do="payout" data-v="${k.id}"${dis(!can() || b <= 0 || S.busy)}>Record it</button></div></div></section>`; }).join('');
     const hist = [
-      ...Object.entries(S.weeks).flatMap(([w, d]) => Object.entries(d.approved || {}).filter(([, a]) => a).map(([kid, a]) => ({ on: a.on, at: a.at || 0, kid, c: d.cfg, text: `${a.missed ? `missed ${a.missed} in` : a.gave ? 'gave up a chore in' : 'finished'} the week of ${nice(w)}${a.bonus ? `, with a ${money(a.bonus)} streak bonus` : ''}${a.helped ? `, with ${money(a.helped)} for a chore taken over` : ''}`, n: a.amount }))),
+      ...counted().flatMap(([w, d]) => Object.entries(d.approved || {}).filter(([, a]) => a).map(([kid, a]) => ({ on: a.on, at: a.at || 0, kid, c: d.cfg, text: `${a.missed ? `missed ${a.missed} in` : a.gave ? 'gave up a chore in' : 'finished'} the week of ${nice(w)}${a.bonus ? `, with a ${money(a.bonus)} streak bonus` : ''}${a.helped ? `, with ${money(a.helped)} for a chore taken over` : ''}`, n: a.amount }))),
       ...S.spins.filter(s => !s.void && prize(s)?.kind === 'money').map(s => ({ on: dayOf(s.at), at: s.at, kid: s.kid, c: cfg(), text: 'won on the wheel', n: prize(s).amount })),
       ...S.pays.map(p => ({ on: p.on, at: p.at || 0, kid: p.kid, c: cfg(), text: 'was paid', n: -p.amount, id: p.id }))
     ].sort((a, b) => b.at - a.at);
@@ -407,6 +408,8 @@ function paint() {
   $('#band').style.background = bg; $('#band .wrap').innerHTML = band; $('#main').innerHTML = main;
   if (id && document.activeElement?.id !== id) document.getElementById(id)?.focus({ preventScroll: true });
   for (const a of document.querySelectorAll('nav a')) a.hash === '#' + S.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  const links = [...document.querySelectorAll('nav a')]; for (const a of links) if (a.hash === '#prizes') a.hidden = !S.extras;
+  $('nav div').style.gridTemplateColumns = `repeat(${links.filter(a => !a.hidden).length},minmax(0,1fr))`;
   const badge = (h, n) => { const a = $(`nav a[href="${h}"]`); if (a) a.classList.toggle('dot', !!n); };
   badge('#payday', S.extras && Object.keys(S.weeks).some(w => w >= cfg().start && cfg().kids.some(k => asked(w, k.id) > 0 && !okd(w, k.id))));
   badge('#prizes', S.extras && cfg().kids.some(k => mine(k.id) && nextSpin(k.id)));
@@ -454,7 +457,7 @@ async function loadAll(text) {
 }
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const quick = () => matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-function setWheel(edit, msg) { save(() => { const next = copy(wheel()); edit(next); return db.doc('config/wheel').set(next).then(() => { S.wheel = next; }); }, msg); }
+function setWheel(edit, msg, undo) { save(() => { const next = copy(wheel()); edit(next); return db.doc('config/wheel').set(next).then(() => { S.wheel = next; }); }, msg, undo); }
 const slice = (w, id) => w.slices.find(x => x.id === id);
 const acts = {
   shut() { pop(''); },
@@ -504,7 +507,7 @@ const acts = {
   drawing(y) { const n = entries(+y), kid = pickWinner(n); if (kid) save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: { kid, on: today(), entries: n } } }), `${kidName(kid)} won the ${y} sweepstakes!`); },
   undraw(y) { const was = S.sweeps['y' + y].winner; save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: null } }), 'Drawing undone.', () => save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: was } }), 'Put back.')); },
   wAdd() { setWheel(w => { w.slices.push({ id: 'w' + Date.now().toString(36), name: 'New prize', kind: 'other', odds: 5, amount: 0 }); }, 'Added. Type its name.'); },
-  wDrop(id) { const before = copy(wheel()); setWheel(w => { w.slices = w.slices.filter(x => x.id !== id); }, 'Removed.'); $('#toast button').hidden = false; $('#toast button').onclick = () => { $('#toast').hidden = true; save(() => db.doc('config/wheel').set(before), 'Put back.'); }; },
+  wDrop(id) { const before = copy(wheel()); setWheel(w => { w.slices = w.slices.filter(x => x.id !== id); }, 'Removed.', () => save(() => db.doc('config/wheel').set(before), 'Put back.')); },
   async alertsOn() {
     S.asking = true; draw();
     try { const sub = await A.turnOn(S.alerts.key); if (!sub) toast('Alerts are blocked for this site in the browser’s settings.'); else { S.here = sub; await save(() => db.doc('devices/' + hereId()).set({ who: myId(), name: A.device(), at: Date.now(), ...sub }), 'Alerts are on for this device.'); } }
@@ -632,7 +635,6 @@ export function start(store, person) {
   try { S.kid = localStorage.getItem('chores-kid') || S.kid; } catch {}
   if (me.kid) S.kid = me.kid;
   for (const a of document.querySelectorAll('nav a')) if (me.role !== 'parent' && ['#payday', '#setup'].includes(a.hash)) a.remove();
-  $('nav div').style.gridTemplateColumns = `repeat(${document.querySelectorAll('nav a').length},minmax(0,1fr))`;
   route();
   navigator.serviceWorker?.addEventListener?.('message', e => { if (views[e.data?.page]) location.hash = e.data.page; });
   const got = {}, slow = setTimeout(() => note('Your saved chores can’t be reached yet. Still trying.'), 10000);
