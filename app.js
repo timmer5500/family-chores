@@ -32,7 +32,7 @@ const DEFAULT = {
 const copy = o => JSON.parse(JSON.stringify(o));
 const cfg = () => S.cfg || DEFAULT;
 
-const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, quizzes: [], quiz: null, questions: [], keys: {}, know: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
+const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, quizzes: [], photos: {}, quiz: null, questions: [], keys: {}, know: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
 let db = null, me = { role: 'kid', kid: null, name: '' };
 const boss = () => can() && me.role === 'parent';          // parents change setup, money and events
 const mine = kid => can() && (me.role === 'parent' || me.kid === kid); // a kid ticks only their own chores
@@ -363,12 +363,27 @@ async function loadQuestions(text) {
 // ---------- Prizes and the yearly sweepstakes ----------
 const yearOf = ms => Math.max(+cfg().start.slice(0, 4), new Date(ms).getFullYear());
 const entries = year => { const out = {}; for (const s of S.spins) if (!s.void && yearOf(s.at || 0) === year) { const n = prize(s)?.kind === 'entry' ? 1 : quizOf(s)?.choice === 'entries' ? quizOf(s).entries : 0; if (n) out[s.kid] = (out[s.kid] || 0) + n; } return out; };
-function sweepBox(year) {
-  const w = S.sweeps['y' + year] || {}, n = entries(year), sum = Object.values(n).reduce((a, b) => a + b, 0), top = Math.max(1, ...Object.values(n)), open = today() >= `${year}-12-01`, par = me.role === 'parent';
-  return `<section class="race"><h2>${year} sweepstakes</h2>${par ? `<label>Prize<input id="sw-${year}" data-set="sweep" data-v="${year}" maxlength="80" autocomplete="off" placeholder="What the winner gets" value="${esc(w.prize || '')}"${dis(!can())}></label>` : `<p>${w.prize ? `The prize: <b>${esc(w.prize)}</b>` : 'The prize is still a surprise.'}</p>`}
-    ${w.winner ? `<p class="big">${esc(kidName(w.winner.kid))} won!</p><p class="soft">Drawn ${nice(w.winner.on)}.</p>${par ? `<div class="bar"><button class="quiet" id="undraw-${year}" data-do="undraw" data-v="${year}"${dis(!can())}>Undo the drawing</button></div>` : ''}` : ''}
-    ${cfg().kids.map(k => `<div style="--c:${colour(k.id)}"><b>${esc(k.name)}</b><b class="sum">${n[k.id] || 0}</b><div class="track"><i style="width:${(n[k.id] || 0) / top * 100}%"></i></div></div>`).join('')}
-    <p class="soft">Entries come from the wheel. Each one is another chance in the drawing${w.winner ? '' : `, which opens December 1, ${year}`}.</p>${par && !w.winner ? `<div class="bar"><button id="draw-${year}" data-do="drawing" data-v="${year}"${dis(!can() || !open || !sum)}>Draw the ${year} winner</button></div>` : ''}</section>`;
+const PRIZES = { 2027: { prize: 'A day at a waterpark', text: 'For the winner and 3 friends, no siblings. The winner picks which park in Wisconsin Dells.', park0: 'Kalahari', park1: 'Wilderness' } };
+const PICTURES = [
+  { src: 'img/waterpark.svg', alt: 'A drawing of a waterpark with two big slides', credit: 'A drawing, not the real park.' },
+  { src: 'img/wilderness.jpg', alt: 'The entrance of the resort, with red wooden walls and green roofs', credit: 'Photo: <a href="https://commons.wikimedia.org/wiki/File:Wilderness_Waterpark_Resort_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Corey Coyle</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>, cropped and softened.' }
+];
+const sweepOf = year => ({ prize: '', text: '', park0: '', park1: '', ...PRIZES[year], ...S.sweeps['y' + year] });
+const totals = (year, n) => `<div class="tally">${cfg().kids.map(k => `<div style="--c:${colour(k.id)}"><span>${esc(k.name)}</span><b>${n[k.id] || 0}</b><small>${n[k.id] === 1 ? 'entry' : 'entries'}</small></div>`).join('')}</div>`;
+function park(year, i, w, par) {
+  const name = w['park' + i]; if (!name && !par) return '';
+  const own = S.photos[`${year}_${i}`], pic = PICTURES[i], stock = PRIZES[year]?.['park' + i] === name;
+  return `<figure class="park">${own ? `<img src="${esc(own)}" alt="${esc(name)}">` : stock ? `<img src="${pic.src}" alt="${esc(pic.alt)}" width="900" height="506">` : `<img src="${PICTURES[0].src}" alt="${esc(PICTURES[0].alt)}" width="900" height="506">`}<figcaption><b>${esc(name || 'Second choice')}</b>${own ? '' : `<small class="soft">${stock ? pic.credit : PICTURES[0].credit}</small>`}</figcaption>
+    ${par ? `<label class="file">${own ? 'Change your photo' : 'Use your own photo'}<input type="file" accept="image/*" id="ph-${year}-${i}" data-set="photo" data-v="${year}_${i}"${dis(!can())}></label>${own ? `<button class="quiet" id="px-${year}-${i}" data-do="dropPhoto" data-v="${year}_${i}"${dis(!can())}>Remove your photo</button>` : ''}` : ''}</figure>`;
+}
+function sweepPage(year) {
+  const w = sweepOf(year), n = entries(year), sum = Object.values(n).reduce((a, b) => a + b, 0), open = today() >= `${year}-12-01`, par = me.role === 'parent', no = dis(!can());
+  const field = (k, label, max) => `<label>${label}<input id="sw-${k}-${year}" data-set="sweep" data-v="${year}|${k}" maxlength="${max}" autocomplete="off" value="${esc(w[k])}"${no}></label>`;
+  return `${w.winner ? `<section class="tell"><p class="big">${esc(kidName(w.winner.kid))} won!</p><p class="soft">Drawn ${nice(w.winner.on)}.</p>${par ? `<button class="quiet" id="undraw-${year}" data-do="undraw" data-v="${year}"${no}>Undo the drawing</button>` : ''}</section>` : ''}
+    <h2>What the winner gets</h2><p class="big">${w.prize ? esc(w.prize) : 'Still a surprise'}</p>${w.text ? `<p>${esc(w.text)}</p>` : ''}<div class="parks">${park(year, 0, w, par)}${w.park0 && w.park1 ? '<b class="or">or</b>' : ''}${park(year, 1, w, par)}</div>
+    <h2>How it works</h2><p>Entries come from the wheel and from Knowledge questions. Each one is another chance in the drawing${w.winner ? '' : `, which opens December 1, ${year}`}.</p>
+    ${par && !w.winner ? `<div class="bar"><button id="draw-${year}" data-do="drawing" data-v="${year}"${dis(!can() || !open || !sum)}>Draw the ${year} winner</button></div>` : ''}
+    ${par ? `<h2>Change the prize</h2><div class="rows card-pad">${field('prize', 'Prize', 80)}${field('text', 'Details', 240)}${field('park0', 'First choice', 60)}${field('park1', 'Second choice', 60)}</div>` : ''}`;
 }
 
 // ---------- Alerts on phones and tablets ----------
@@ -394,16 +409,21 @@ function wheelSetup(no) {
 }
 
 const views = {
+  sweeps() {
+    const year = yearOf(Date.now()), last = year - 1, w = sweepOf(last), past = Object.keys(entries(last)).length && !w.winner; // last year's page stays until its winner is drawn
+    const show = past ? last : year;
+    return ['var(--p)', `<h1>${show} sweepstakes</h1>${totals(show, entries(show))}`, sweepPage(show) + (past || !w.winner ? '' : `<h2>${last} winner</h2><p>${esc(kidName(w.winner.kid))} won ${esc(w.prize.toLowerCase())}.</p>`)];
+  },
+
   prizes() {
     const par = me.role === 'parent', ks = par ? cfg().kids : cfg().kids.filter(k => k.id === me.kid), w = wheel();
     const spins = ks.map(k => { const n = nextSpin(k.id); return n ? `<button class="go" id="sp-${k.id}" data-do="openSpin" data-v="${k.id}"${dis(!can())}>${par ? `Spin for ${esc(k.name)}` : 'Spin the wheel'}</button>` : ''; }).join('');
     const held = S.spins.filter(s => ks.some(k => k.id === s.kid) && !s.void && ['other', 'gift', 'quiz'].includes(prize(s)?.kind)).sort((a, b) => b.at - a.at);
     const row = s => { const x = prize(s), g = s.gift, txt = x.kind === 'gift' ? (g ? `Gave a chore to ${esc(kidName(g.to))}, week of ${nice(g.week)}` : 'A chore still to give away') : x.kind === 'quiz' ? quizState(s) + (par && quizOf(s) && S.know ? `<br>${esc(S.questions.find(y => y.id === quizOf(s).qid)?.q || 'A question since deleted')}` : '') : s.used ? `Used ${nice(s.used)}` : 'Not used yet';
       return `<li><span>${par ? esc(kidName(s.kid)) + ': ' : ''}${esc(x.name)}<br><small class="soft">${txt}</small></span>${x.kind === 'gift' && !g ? `<button id="gv-${esc(s.id)}" data-do="openGive" data-v="${esc(s.id)}"${dis(!can())}>Choose</button>` : ''}${x.kind === 'quiz' && quizLeft(s) ? `<button id="qz-${esc(s.id)}" data-do="openQuiz" data-v="${esc(s.id)}"${dis(!can())}>${quizOf(s) ? 'Pick the prize' : 'Answer it'}</button>` : ''}${par && x.kind === 'other' ? `<button id="us-${esc(s.id)}" data-do="used" data-v="${esc(s.id)}"${dis(!can())}>${s.used ? 'Not used after all' : 'Mark used'}</button>` : ''}${par ? `<button class="quiet" id="vo-${esc(s.id)}" data-do="void" data-v="${esc(s.id)}"${dis(!can())}>Cancel</button>` : ''}</li>`; };
-    const year = yearOf(Date.now()), last = year - 1, old = entries(last), years = [year, ...(Object.keys(old).length ? [last] : [])];
     const recent = S.spins.filter(s => s.at && !s.void).sort((a, b) => b.at - a.at).slice(0, 8);
     return ['var(--p)', `<h1>Prizes</h1><p class="lead">${w.on ? 'Finish a full week. Once a parent approves it, there’s a spin.' : 'The wheel is off right now.'}</p>${spins ? `<div class="bar">${spins}</div>` : ''}`,
-      `<div class="two"><section>${w.on ? `<h2>The wheel</h2>${wheelArt(w.slices)}${w.practice === false ? '' : `<div class="bar"><button id="practice" data-do="practice">Practice spin</button><span class="soft">Wins nothing and uses up nothing.</span></div>`}<details><summary>Every prize and its chance</summary>${oddsList(w.slices)}</details>` : ''}</section><section><h2>${par ? 'Prizes to hand out' : 'Your prizes'}</h2>${held.length ? `<ul class="list hist">${held.map(row).join('')}</ul>` : '<p class="soft">Nothing here yet.</p>'}${recent.length ? `<h2>Latest spins</h2><ul class="list hist">${recent.map(s => `<li><span>${esc(kidName(s.kid))}: ${esc(prize(s).name)}</span><small class="soft">${nice(dayOf(s.at))}</small></li>`).join('')}</ul>` : ''}${years.map(sweepBox).join('')}</section></div>`];
+      `<div class="two"><section>${w.on ? `<h2>The wheel</h2>${wheelArt(w.slices)}${w.practice === false ? '' : `<div class="bar"><button id="practice" data-do="practice">Practice spin</button><span class="soft">Wins nothing and uses up nothing.</span></div>`}<details><summary>Every prize and its chance</summary>${oddsList(w.slices)}</details>` : ''}</section><section><h2>${par ? 'Prizes to hand out' : 'Your prizes'}</h2>${held.length ? `<ul class="list hist">${held.map(row).join('')}</ul>` : '<p class="soft">Nothing here yet.</p>'}${recent.length ? `<h2>Latest spins</h2><ul class="list hist">${recent.map(s => `<li><span>${esc(kidName(s.kid))}: ${esc(prize(s).name)}</span><small class="soft">${nice(dayOf(s.at))}</small></li>`).join('')}</ul>` : ''}</section></div>`];
   },
 
   calendar() {
@@ -511,7 +531,7 @@ function paint() {
   $('#band').style.background = bg; $('#band .wrap').innerHTML = band; $('#main').innerHTML = main;
   if (id && document.activeElement?.id !== id) document.getElementById(id)?.focus({ preventScroll: true });
   for (const a of document.querySelectorAll('nav a')) a.hash === '#' + S.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  const links = [...document.querySelectorAll('nav a')]; for (const a of links) if (a.hash === '#prizes') a.hidden = !S.extras;
+  const links = [...document.querySelectorAll('nav a')]; for (const a of links) if (['#prizes', '#sweeps'].includes(a.hash)) a.hidden = !S.extras;
   $('nav div').style.gridTemplateColumns = `repeat(${links.filter(a => !a.hidden).length},minmax(0,1fr))`;
   const badge = (h, n) => { const a = $(`nav a[href="${h}"]`); if (a) a.classList.toggle('dot', !!n); };
   badge('#payday', S.extras && Object.keys(S.weeks).some(w => w >= cfg().start && cfg().kids.some(k => asked(w, k.id) > 0 && !okd(w, k.id))));
@@ -557,6 +577,13 @@ async function loadAll(text) {
     for (const col of ['weeks', 'events', 'payouts']) for (const [id, x] of Object.entries(d[col] || {})) await db.doc(col + '/' + id).set(x);
     await db.doc('config/main').set(d.config); // last, so a half-finished load can be run again
   }, 'Your family’s setup is loaded.');
+}
+// Makes a photo small enough to keep with the chart, and drops the place and time stored inside it
+async function shrink(file) {
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1000 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  for (const q of [.8, .65, .5, .35]) { const d = c.toDataURL('image/jpeg', q); if (d.length < 6e5) return d; }
+  throw new Error('too big');
 }
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const quick = () => matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -642,6 +669,7 @@ const acts = {
   used(id) { const s = S.spins.find(x => x.id === id), was = s.used || ''; save(() => db.doc('spins/' + id).update({ used: was ? '' : today() }), was ? 'Marked as not used.' : 'Marked as used.', () => save(() => db.doc('spins/' + id).update({ used: was }), 'Put back.')); },
   void(id) { save(() => db.doc('spins/' + id).update({ void: true }), 'Prize cancelled.', () => save(() => db.doc('spins/' + id).update({ void: false }), 'Put back.')); },
   drawing(y) { const n = entries(+y), kid = pickWinner(n); if (kid) save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: { kid, on: today(), entries: n } } }), `${kidName(kid)} won the ${y} sweepstakes!`); },
+  dropPhoto(id) { const data = S.photos[id]; save(() => db.doc('photos/' + id).delete(), 'Photo removed.', () => save(() => db.doc('photos/' + id).set({ data }), 'Put back.')); },
   undraw(y) { const was = S.sweeps['y' + y].winner; save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: null } }), 'Drawing undone.', () => save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: was } }), 'Put back.')); },
   wAdd() { setWheel(w => { w.slices.push({ id: 'w' + Date.now().toString(36), name: 'New prize', kind: 'other', odds: 5, amount: 0 }); }, 'Added. Type its name.'); },
   wDrop(id) { const before = copy(wheel()); setWheel(w => { w.slices = w.slices.filter(x => x.id !== id); }, 'Removed.', () => save(() => db.doc('config/wheel').set(before), 'Put back.')); },
@@ -716,7 +744,12 @@ const acts = {
 const sets = {
   kname(v, id) { if (v.trim()) setCfg(c => { c.kids.find(k => k.id === id).name = v.trim(); }); else draw(); },
   amount(v) { const n = amountOf(v); if (n > 0) setCfg(c => { c.amount = n; }); else { toast('Enter an amount above zero, like 10.'); draw(); } },
-  sweep(v, y) { save(() => db.doc('config/sweeps').update({ ['y' + y]: { prize: v.trim() } }), 'Prize saved.'); },
+  sweep(v, id) { const [y, k] = id.split('|'); save(() => db.doc('config/sweeps').update({ ['y' + y]: { [k]: v.trim() } }), 'Saved.'); },
+  async photo(_, id) {
+    const file = document.getElementById('ph-' + id.replace('_', '-')).files[0]; if (!file) return;
+    let data; try { data = await shrink(file); } catch { return toast('That file isn’t a picture this browser can open.'); }
+    save(() => db.doc('photos/' + id).set({ data }), 'Your photo is on the page. Only your family can see it.');
+  },
   wPractice(v) { setWheel(w => { w.practice = v; }); },
   quizNum(v, k) { const n = amountOf(v); if (n >= 0 && (k === 'money' || Number.isInteger(n)) && n <= 100) save(() => db.doc('config/quiz').set({ ...quizSet(), [k]: n })); else { toast('Enter a number, 0 or more.'); draw(); } },
   wOn(v) { setWheel(w => { w.on = v; }); },
@@ -811,6 +844,7 @@ function startExtras() {
   const both = () => { if (qs && ks) { S.know = true; refill(); draw(); } };
   db.collection('quizzes').onSnapshot(s => { S.quizzes = s.docs.map(d => ({ ...d.data(), id: d.id })); if (!s.metadata.fromCache) S.seenAll = true; closeOld(); refill(); draw(); }, () => {});
   setInterval(closeOld, 20000);
+  db.collection('photos').onSnapshot(s => { S.photos = Object.fromEntries(s.docs.map(d => [d.id, d.data().data]).filter(([, d]) => /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d))); draw(); }, () => {});
   db.doc('config/quiz').onSnapshot(s => { S.quiz = s.exists ? s.data() : null; draw(); }, () => {});
   if (me.role === 'parent') {
     db.collection('questions').onSnapshot(s => { S.questions = s.docs.map(d => ({ ...d.data(), id: d.id })); qs = 1; both(); draw(); }, () => {});

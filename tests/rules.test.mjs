@@ -98,6 +98,8 @@ await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'quizzes/2027
 await no(up(kid, { pick: 2 }, 'quizzes/2027-01-25_k0')); await no(getDoc(doc(kid, 'answers/q3'))); await yes(up(kid, { pick: -1 }, 'quizzes/2027-01-25_k0')); await yes(up(kid, { right: false }, 'quizzes/2027-01-25_k0')); // too late
 await spun('k1', '2027-01-04'); await yes(open1(dad, '2027-01-04_k1', 'k1', 'q1')); await yes(up(dad, { pick: 0 }, 'quizzes/2027-01-04_k1')); await yes(getDocs(collection(kid2, 'quizzes'))); await no(getDocs(collection(other, 'quizzes')));
 
+await no(setDoc(doc(kid, 'photos/2027_0'), { data: 'x' })); await yes(setDoc(doc(dad, 'photos/2027_0'), { data: 'x' })); await yes(getDocs(collection(kid, 'photos'))); await no(getDocs(collection(other, 'photos')));
+
 // Alerts
 const dev = { who: 'k0', endpoint: 'https://x', p256dh: 'a', auth: 'b' };
 await yes(setDoc(doc(kid, 'devices/k0_1'), dev)); await no(setDoc(doc(kid, 'devices/parent_1'), { ...dev, who: 'parent' })); await no(setDoc(doc(kid, 'devices/k1_1'), dev)); await no(setDoc(doc(kid2, 'devices/k0_1'), { ...dev, who: 'k1' })); await no(deleteDoc(doc(kid2, 'devices/k0_1'))); await yes(deleteDoc(doc(kid, 'devices/k0_1'))); await yes(setDoc(doc(dad, 'devices/parent_1'), { ...dev, who: 'parent' }));

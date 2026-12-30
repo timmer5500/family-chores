@@ -98,6 +98,9 @@ service cloud.firestore {
       allow delete: if kid() != '' && resource.data.who == kid();
     }
 
+    // A parent's own pictures for the sweepstakes page
+    match /photos/{id} { allow read: if family(); allow write: if parent(); }
+
     // Knowledge. The questions and their answers sit apart. A kid can read a question only once the
     // clock on it has started, and its answer only after giving their own, once. Which kid has had
     // which question is noted in /seen, so none comes up twice.

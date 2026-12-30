@@ -117,3 +117,8 @@ nav a{position:relative}nav .dot::after{content:"";position:absolute;top:6px;rig
 .clock i{flex:1;height:14px;border-radius:7px;background:var(--act);transform-origin:left;animation:drain 30s linear forwards}@keyframes drain{to{transform:scaleX(0)}}
 .clock.soon i{background:#d9264a}.clock.stop i{animation-play-state:paused}
 .card-pad{background:var(--card);border-radius:18px;padding:16px;margin:12px 0}.sub{margin:18px 0 4px}
+
+.tally{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}.tally div{background:var(--c);border:3px solid var(--dark);border-radius:18px;padding:10px 8px;text-align:center;line-height:1.15;overflow-wrap:anywhere}.tally b{display:block;font:800 clamp(38px,11vw,64px)/1 Grandstander,sans-serif;margin:4px 0}
+.parks{display:grid;gap:14px;align-items:start;margin-top:14px}.park{margin:0;background:var(--card);border-radius:18px;overflow:hidden}.park img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}.park figcaption{padding:12px 16px;display:grid;gap:2px}.park figcaption b{font:800 24px Grandstander,sans-serif}.park a{color:inherit}.park .file{padding:0 16px 14px}.park .quiet{margin:0 10px 10px}.or{text-align:center;font:800 22px Grandstander,sans-serif}
+input[type=file]{padding:8px}
+@media(min-width:760px){.parks{grid-template-columns:1fr auto 1fr}.or{align-self:center}}

@@ -51,5 +51,6 @@ Parents add them on the site under **Setup**, **Knowledge questions**, one at a 
 | `store.js` | Saving to Firestore |
 | `firestore.rules` | Who may read and change what (template) |
 | `vendor/` | Firebase JavaScript SDK 13.5.1, Apache License 2.0, unchanged except for local import paths |
+| `img/` | `waterpark.svg` is a drawing made for this site. `wilderness.jpg` is a photo by Corey Coyle from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wilderness_Waterpark_Resort_-_panoramio.jpg), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped, made smaller and softened |
 | `fonts/` | Grandstander and Atkinson Hyperlegible, SIL Open Font License |
 | `tests/` | Checks of `firestore.rules`, run by GitHub on every change |
