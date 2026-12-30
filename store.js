@@ -1,0 +1,49 @@
+// Saves the chart in Firestore. The chart thinks of a week's ticks as one flat list;
+// here each kid's ticks sit under their own name, and a parent's "excused" marks sit apart,
+// so firestore.rules can let a kid change only their own.
+const plain = o => JSON.parse(JSON.stringify(o));
+const kidOf = key => key.slice(key.lastIndexOf('_') + 1);
+
+export function readWeek(d) {
+  const ticks = {};
+  for (const [kid, xs] of Object.entries(d.ticks || {})) for (const [k, v] of Object.entries(xs || {})) if (kidOf(k) === kid) ticks[k] = v;
+  for (const xs of Object.values(d.excused || {})) for (const [k, v] of Object.entries(xs || {})) if (v) ticks[k] = 2;
+  return { ...d, ticks };
+}
+export function writeWeek(part, role) {
+  const out = plain(part), parent = role === 'parent';
+  if (!parent) { delete out.approved; delete out.excused; }
+  if (part.ticks) {
+    out.ticks = {};
+    for (const [k, v] of Object.entries(part.ticks)) {
+      const kid = kidOf(k);
+      (out.ticks[kid] ||= {})[k] = v === 2 ? 0 : v;
+      if (parent) ((out.excused ||= {})[kid] ||= {})[k] = v === 2 ? 1 : 0;
+    }
+  }
+  return out;
+}
+
+export function makeStore(f, fs, role) {
+  const week = path => path.startsWith('weeks/');
+  const fail = e => { throw { code: e?.code === 'permission-denied' ? 'denied' : 'unavailable', cause: e }; };
+  const snap = (s, path) => ({ id: s.id, exists: s.exists(), metadata: s.metadata, data: () => { const d = s.data(); return d && week(path) ? readWeek(d) : d; } });
+  const doc = path => {
+    const ref = f.doc(fs, path), body = d => week(path) ? writeWeek(d, role) : plain(d);
+    return {
+      id: ref.id, path,
+      get: () => f.getDoc(ref).then(s => snap(s, path), fail),
+      set: d => f.setDoc(ref, body(d), { merge: week(path) }).catch(fail), // merged, so two kids starting a week together both keep their ticks
+      update: d => f.setDoc(ref, body(d), { merge: true }).catch(fail),
+      delete: () => f.deleteDoc(ref).catch(fail),
+      onSnapshot: (next, error) => f.onSnapshot(ref, { includeMetadataChanges: true }, s => next(snap(s, path)), error)
+    };
+  };
+  return {
+    doc,
+    collection: col => ({
+      doc: id => doc(col + '/' + (id || f.doc(f.collection(fs, col)).id)),
+      onSnapshot: (next, error) => f.onSnapshot(f.collection(fs, col), { includeMetadataChanges: true }, s => next({ docs: s.docs.map(d => snap(d, col + '/' + d.id)), metadata: s.metadata }), error)
+    })
+  };
+}
