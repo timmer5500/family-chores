@@ -1,6 +1,6 @@
 // Runs firestore.rules in Firebase's own emulator, with the template's logins.
 import { initializeTestEnvironment, assertSucceeds as yes, assertFails as no } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-family', firestore: { rules: readFileSync('../firestore.rules', 'utf8'), host: '127.0.0.1', port: 8085 } });
@@ -71,6 +71,32 @@ await yes(deleteDoc(doc(K2, 'offers/2027-01-04_k2')));
 await yes(setDoc(doc(K0, W), { ticks: { k0: { 'room~k1_k0': 1 } } }, merge)); await no(setDoc(doc(K1, W), { ticks: { k0: { 'room~k1_k0': 0 } } }, merge)); // the helper ticks it
 await yes(setDoc(doc(D, W), { approved: { k1: { amount: 5, full: false } } }, merge)); await no(setDoc(doc(K2, 'offers/2027-01-04_k2'), offer(w4, 'k2', 'k1')));
 await open.cleanup();
+
+// Knowledge
+const Q = 'quizzes/2027-01-04_k0', ids = ['q1', 'q2', 'q3'];
+for (const [i, q] of ids.entries()) { await yes(setDoc(doc(dad, 'questions/' + q), { subject: 'Math', q, options: ['a', 'b', 'c', 'd'] })); await yes(setDoc(doc(dad, 'answers/' + q), { a: i })); }
+await yes(setDoc(doc(dad, 'config/quiz'), { ids, money: 2, entries: 5 }));
+const open1 = (db, id, k, qid, more = {}, seen = {}) => { const b = writeBatch(db); b.set(doc(db, 'quizzes/' + id), { kid: k, qid, opened: serverTimestamp(), money: 2, entries: 5, ...more }); b.set(doc(db, `seen/${k}_${qid}`), { spin: id, ...seen }); return b.commit(); };
+for (const db of [kid, kid2]) { await no(getDocs(collection(db, 'questions'))); await no(getDocs(collection(db, 'answers'))); await no(getDoc(doc(db, 'questions/q1'))); await no(getDoc(doc(db, 'answers/q1'))); await no(getDocs(collection(db, 'seen'))); await no(setDoc(doc(db, 'questions/q9'), { q: 1 })); await no(setDoc(doc(db, 'answers/q1'), { a: 3 })); await no(setDoc(doc(db, 'config/quiz'), { ids: [] })); }
+await yes(getDocs(collection(dad, 'answers')));
+await no(setDoc(doc(kid, Q), { kid: 'k0', qid: 'q1', opened: serverTimestamp(), money: 2, entries: 5 }));   // the question has to be noted too
+await no(setDoc(doc(kid, 'seen/k0_q1'), { spin: '2027-01-04_k0' }));                                       // and can't be noted alone, to read it early
+await no(open1(kid, '2027-01-04_k0', 'k0', 'q1', { money: 50 })); await no(open1(kid, '2027-01-04_k0', 'k0', 'zz')); await no(open1(kid, '2027-01-04_k0', 'k0', 'q1', { pick: 0 })); await no(open1(kid, '2027-01-04_k0', 'k0', 'q1', { right: true })); await no(open1(kid, '2027-01-04_k0', 'k0', 'q1', { opened: Timestamp.fromMillis(1900000000000) }));
+await no(open1(kid, '2027-01-11_k0', 'k0', 'q1')); await no(open1(kid2, '2027-01-04_k0', 'k1', 'q1'));      // no such spin, or not theirs
+await yes(open1(kid, '2027-01-04_k0', 'k0', 'q1'));
+await yes(getDoc(doc(kid, 'questions/q1'))); await no(getDoc(doc(kid, 'answers/q1'))); await no(getDoc(doc(kid, 'questions/q2'))); await no(getDoc(doc(kid2, 'questions/q1')));
+await no(open1(kid, '2027-01-04_k0', 'k0', 'q2')); await no(deleteDoc(doc(kid, Q))); await no(setDoc(doc(kid, Q), { opened: serverTimestamp() }, merge)); // no second question, no new clock
+const up = (db, d, q = Q) => setDoc(doc(db, q), d, merge);
+await no(up(kid, { right: true })); await no(up(kid, { choice: 'money' })); await no(up(kid, { pick: 0, right: true })); await no(up(kid, { pick: 'a' })); await no(up(kid2, { pick: 0 }));
+await yes(up(kid, { pick: 0 })); await no(up(kid, { pick: 1 })); await yes(getDoc(doc(kid, 'answers/q1'))); await no(getDoc(doc(kid, 'answers/q2')));
+await no(up(kid, { choice: 'money' })); await no(up(kid, { right: false })); await yes(up(kid, { right: true })); await no(up(kid, { choice: 'car' })); await yes(up(kid, { choice: 'entries' })); await no(up(kid, { choice: 'money' }));
+const spun = (k, w) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `spins/${w}_${k}`), { kid: k, week: w, slices, at: Timestamp.now() }));
+await spun('k0', '2027-01-18'); await no(open1(kid, '2027-01-18_k0', 'k0', 'q1'));                          // never the same question again
+await yes(open1(kid, '2027-01-18_k0', 'k0', 'q2')); await yes(up(kid, { pick: 3 }, 'quizzes/2027-01-18_k0')); await no(up(kid, { right: true }, 'quizzes/2027-01-18_k0')); await yes(up(kid, { right: false }, 'quizzes/2027-01-18_k0')); await no(up(kid, { choice: 'money' }, 'quizzes/2027-01-18_k0'));
+await spun('k0', '2027-01-25'); await yes(open1(kid, '2027-01-25_k0', 'k0', 'q3'));
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'quizzes/2027-01-25_k0'), { opened: Timestamp.fromMillis(Date.now() - 41e3) }, merge));
+await no(up(kid, { pick: 2 }, 'quizzes/2027-01-25_k0')); await no(getDoc(doc(kid, 'answers/q3'))); await yes(up(kid, { pick: -1 }, 'quizzes/2027-01-25_k0')); await yes(up(kid, { right: false }, 'quizzes/2027-01-25_k0')); // too late
+await spun('k1', '2027-01-04'); await yes(open1(dad, '2027-01-04_k1', 'k1', 'q1')); await yes(up(dad, { pick: 0 }, 'quizzes/2027-01-04_k1')); await yes(getDocs(collection(kid2, 'quizzes'))); await no(getDocs(collection(other, 'quizzes')));
 
 // Alerts
 const dev = { who: 'k0', endpoint: 'https://x', p256dh: 'a', auth: 'b' };

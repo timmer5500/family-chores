@@ -1,5 +1,5 @@
 // The prize wheel: what is on it, and where a spin lands. No drawing and no saving here.
-export const KINDS = { none: 'No prize', money: 'Money', entry: 'Sweepstakes entry', gift: 'Give away a chore', other: 'Something you hand out' };
+export const KINDS = { none: 'No prize', money: 'Money', entry: 'Sweepstakes entry', gift: 'Give away a chore', quiz: 'Knowledge question', other: 'Something you hand out' };
 export const WHEEL = { on: true, slices: [
   { id: 'entry', name: 'Sweepstakes entry', kind: 'entry', odds: 24, amount: 0 },
   { id: 'two', name: '$2 bonus', kind: 'money', odds: 14, amount: 2 },
@@ -10,6 +10,28 @@ export const WHEEL = { on: true, slices: [
   { id: 'ten', name: '$10', kind: 'money', odds: 2, amount: 10 },
   { id: 'takeout', name: 'Pick take-out for next week', kind: 'other', odds: 8, amount: 0 }
 ] };
+// The wheel once there are Knowledge questions. A wheel nobody has changed becomes the new one; a
+// changed one keeps everything and gains a Knowledge slice of about 14 in 100.
+const SHARES = { entry: 20, none: 17, gift: 15, two: 12, movie: 10, takeout: 7, screen: 3, ten: 2 };
+export function withQuiz(w) {
+  if (w.v >= 2 || w.slices.some(s => s.kind === 'quiz')) return null;
+  const same = w.slices.length === WHEEL.slices.length && WHEEL.slices.every(d => w.slices.some(s => s.id === d.id && s.name === d.name && s.kind === d.kind && s.odds === d.odds && s.amount === d.amount));
+  const slices = w.slices.map(s => same ? { ...s, odds: SHARES[s.id] } : s), k = { id: 'quiz', name: 'Knowledge', kind: 'quiz', odds: same ? 14 : Math.max(1, Math.round(odds(slices) * 14 / 86)), amount: 0 };
+  slices.splice(Math.min(4, slices.length), 0, k);
+  return { ...w, v: 2, slices };
+}
+export const SAMPLE = { subject: 'Math', q: 'How many sides does a hexagon have?', options: ['5', '6', '7', '8'], a: 1 }; // practice only, so it isn't on the real list
+export function readQuestions(text) { // one to a line: subject | question | right | wrong | wrong | wrong
+  const good = [], bad = [];
+  for (const [i, l] of text.split(/\r?\n/).entries()) {
+    const c = l.split('|').map(x => x.trim());
+    if (!l.trim() || /^subject$/i.test(c[0]) && /^question$/i.test(c[1] || '')) continue;
+    if (c.length !== 6 || c.some(x => !x || x.length > 200) || new Set(c.slice(2).map(x => x.toLowerCase())).size !== 4) bad.push(i + 1);
+    else good.push({ subject: c[0], q: c[1], right: c[2], wrong: c.slice(3) });
+  }
+  return { good, bad };
+}
+export function shuffle(xs, rnd = Math.random) { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 export const live = slices => slices.filter(s => s.odds > 0);
 export const odds = slices => live(slices).reduce((t, s) => t + s.odds, 0);
 

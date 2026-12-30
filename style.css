@@ -110,3 +110,10 @@ footer{max-width:1000px;margin:36px auto 0;padding:0 max(16px,3vw);color:var(--s
 nav a{position:relative}nav .dot::after{content:"";position:absolute;top:6px;right:8px;width:10px;height:10px;border-radius:50%;background:#d9264a;border:2px solid var(--bg)}
 @media(max-width:480px){nav a{font-size:clamp(11px,3.1vw,15px)}nav div{padding:6px 3px;gap:0}}
 @media(min-width:760px){.slice{grid-template-columns:2fr 1.4fr .7fr .7fr auto}}
+
+.opts{display:grid;gap:10px;margin:14px 0}.opts button{min-height:56px;text-align:left;font-size:18px;overflow-wrap:anywhere;opacity:1}
+.opts .right{background:#1d7a4c;border-color:#1d7a4c;color:#fff}.opts .wrong{background:#b3203c;border-color:#b3203c;color:#fff}.opts .mine{outline:3px solid var(--act);outline-offset:2px}
+.clock{display:flex;align-items:center;gap:12px;margin:12px 0 4px}.clock b{font:800 26px Grandstander,sans-serif;width:1.6em;text-align:right}
+.clock i{flex:1;height:14px;border-radius:7px;background:var(--act);transform-origin:left;animation:drain 30s linear forwards}@keyframes drain{to{transform:scaleX(0)}}
+.clock.soon i{background:#d9264a}.clock.stop i{animation-play-state:paused}
+.card-pad{background:var(--card);border-radius:18px;padding:16px;margin:12px 0}.sub{margin:18px 0 4px}

@@ -27,7 +27,7 @@ export function writeWeek(part, role) {
 export function makeStore(f, fs, role) {
   const week = path => path.startsWith('weeks/');
   const fail = e => { throw { code: e?.code === 'permission-denied' ? 'denied' : 'unavailable', cause: e }; };
-  const read = (d, path) => !d ? d : week(path) ? readWeek(d) : path.startsWith('spins/') ? { ...d, at: d.at?.toMillis?.() || 0 } : d; // a spin has no time until Firebase has saved it
+  const read = (d, path) => !d ? d : week(path) ? readWeek(d) : path.startsWith('spins/') ? { ...d, at: d.at?.toMillis?.() || 0 } : path.startsWith('quizzes/') ? { ...d, opened: d.opened?.toMillis?.() || 0 } : d; // a spin has no time until Firebase has saved it
   const snap = (s, path) => ({ id: s.id, exists: s.exists(), metadata: s.metadata, data: () => read(s.data(), path) });
   const doc = path => {
     const ref = f.doc(fs, path), body = d => week(path) ? writeWeek(d, role) : plain(d);
@@ -42,6 +42,8 @@ export function makeStore(f, fs, role) {
   };
   return {
     doc,
+    many: list => { const b = f.writeBatch(fs); for (const [path, d] of list) d ? b.set(f.doc(fs, path), plain(d)) : b.delete(f.doc(fs, path)); return b.commit().catch(fail); }, // all of them or none
+    openQuiz: (id, d) => { const b = f.writeBatch(fs); b.set(f.doc(fs, 'quizzes', id), { ...plain(d), opened: f.serverTimestamp() }); b.set(f.doc(fs, 'seen', `${d.kid}_${d.qid}`), { spin: id }); return b.commit().catch(fail); },
     spin: (id, d) => f.setDoc(f.doc(fs, 'spins', id), { ...plain(d), at: f.serverTimestamp() }).catch(fail), // Firebase's clock, not the phone's
     collection: col => ({
       doc: id => doc(col + '/' + (id || f.doc(f.collection(fs, col)).id)),

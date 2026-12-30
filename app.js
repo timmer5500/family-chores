@@ -1,5 +1,5 @@
 // The family chart itself. main.js signs people in, store.js saves, this file draws.
-import { KINDS, WHEEL, live, odds, prize, newKey, handOver, draw as pickWinner } from './extras.js';
+import { KINDS, WHEEL, SAMPLE, live, land, odds, prize, newKey, handOver, withQuiz, readQuestions, shuffle, draw as pickWinner } from './extras.js';
 import * as A from './alerts.js';
 
 // ---------- Dates: plain local dates as YYYY-MM-DD, weeks start Monday ----------
@@ -32,7 +32,7 @@ const DEFAULT = {
 const copy = o => JSON.parse(JSON.stringify(o));
 const cfg = () => S.cfg || DEFAULT;
 
-const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
+const S = { tab: 'chores', kid: 'k0', week: START, cfg: null, weeks: {}, pays: [], events: [], spins: [], offers: [], devices: [], wheel: null, sweeps: {}, alerts: {}, extras: false, quizzes: [], quiz: null, questions: [], keys: {}, know: false, month: today().slice(0, 7), day: today(), only: '', form: null, draft: {}, ready: false, off: false, busy: false };
 let db = null, me = { role: 'kid', kid: null, name: '' };
 const boss = () => can() && me.role === 'parent';          // parents change setup, money and events
 const mine = kid => can() && (me.role === 'parent' || me.kid === kid); // a kid ticks only their own chores
@@ -84,7 +84,8 @@ function streak(mon, kid) { let n = 0; for (let w = addDays(mon, -7); w >= cfg()
 function bonusFor(before, c) { const k = before + 1 - rule('sAfter', c); if (k < 1) return 0; const b = cents(rule('sPer', c) * (rule('sGrow', c) ? k : 1)), cap = rule('sCap', c); return cap ? Math.min(cap, b) : b; }
 const bonus = (mon, kid) => isFull(mon, kid) ? bonusFor(streak(mon, kid), weekCfg(mon)) : 0;
 const pay = (mon, kid) => { const q = score(mon, kid); return cents(earn(mon, q) + helped(mon, q) + bonus(mon, kid)); };
-const won = kid => S.spins.filter(s => s.kid === kid && !s.void && prize(s)?.kind === 'money').reduce((t, s) => t + prize(s).amount, 0);
+const won = kid => S.spins.filter(s => s.kid === kid && !s.void && prize(s)?.kind === 'money').reduce((t, s) => t + prize(s).amount, 0) + S.spins.filter(s => s.kid === kid).reduce((t, s) => t + (quizOf(s)?.choice === 'money' ? quizOf(s).money : 0), 0);
+const quizOf = s => !s.void && prize(s)?.kind === 'quiz' ? S.quizzes.find(q => q.id === s.id) || null : null; // only a spin that landed on Knowledge has a question
 const counted = () => Object.entries(S.weeks).filter(([w]) => w >= cfg().start); // nothing before the first week counts
 const total = kid => cents(won(kid) + counted().reduce((t, [, w]) => t + (w.approved?.[kid]?.amount || 0), 0));
 const asked = (mon, kid) => S.weeks[mon]?.asked?.[kid] || 0; // when a kid said it's all done, or -1 once a parent sends it back
@@ -254,13 +255,114 @@ function giveAway() {
 function wonText(s) {
   const x = prize(s), you = !!me.kid, n = entries(yearOf(s.at))[s.kid] || 0;
   const [h, t] = x.kind === 'none' ? [x.name, 'Finish next week too, and there’s another spin.'] : x.kind === 'money' ? [`${x.name}!`, `${money(x.amount)} is added to what ${you ? 'you’ve' : `${esc(kidName(s.kid))} has`} earned.`]
-    : x.kind === 'entry' ? [`${x.name}!`, `That makes ${n} ${n === 1 ? 'entry' : 'entries'} in the ${yearOf(s.at)} drawing.`] : x.kind === 'gift' ? [`${x.name}!`, 'Pick the chore and who gets it.'] : [`${x.name}!`, 'It’s saved under Prizes until it’s used.'];
+    : x.kind === 'entry' ? [`${x.name}!`, `That makes ${n} ${n === 1 ? 'entry' : 'entries'} in the ${yearOf(s.at)} drawing.`] : x.kind === 'gift' ? [`${x.name}!`, 'Pick the chore and who gets it.'] : x.kind === 'quiz' ? [`${x.name}!`, `One question, 30 seconds, one try. Get it right and ${you ? 'you pick' : `${esc(kidName(s.kid))} picks`}: ${quizPrizes()}. Once it opens, closing the page counts as a miss.`] : [`${x.name}!`, 'It’s saved under Prizes until it’s used.'];
   return `<p class="big">${esc(h)}</p><p>${t}</p>${x.kind === 'gift' ? giveForm(s) : ''}`;
+}
+
+// ---------- Knowledge questions ----------
+const quizSet = () => ({ ids: [], money: 2, entries: 5, ...(S.quiz || {}) });
+const quizPrizes = (q = quizSet()) => `${money(q.money)} or ${q.entries} sweepstakes ${q.entries === 1 ? 'entry' : 'entries'}`;
+const LIMIT = 30, LATE = 45e3;
+const freshFor = kid => { const had = new Set(S.quizzes.filter(q => q.kid === kid && !q.again).map(q => q.qid)); return quizSet().ids.filter(id => !had.has(id)); };
+const quizLeft = s => { const q = quizOf(s); return prize(s)?.kind === 'quiz' && !s.void && (!q || (q.right && !q.choice)); }; // a question to open, or a prize to pick
+function quizState(s) {
+  const q = quizOf(s);
+  return !q ? 'A question still to answer' : q.pick === undefined && !q.opened || q.pick === undefined && Date.now() - q.opened < LATE ? 'Answering now' : q.right ? (q.choice ? `Right, took ${q.choice === 'money' ? money(q.money) : `${q.entries} entries`}` : 'Right, prize still to pick') : q.pick === -1 || q.pick === undefined ? 'Ran out of time' : 'Not this time';
+}
+const askHtml = (x, order, tag) => `<p class="soft">${tag}${esc(x.subject)}</p><h2 id="pop-h">${esc(x.q)}</h2><div class="clock" role="timer" aria-label="Seconds left"><i></i><b id="left">${LIMIT}</b></div><div class="opts">${order.map(i => `<button id="op-${i}" data-do="pick" data-v="${i}">${esc(x.options[i])}</button>`).join('')}</div><div id="won" aria-live="assertive"></div><div class="bar" id="spinbar"></div>`;
+// Shows one question and waits for a tap or the clock. Gives back the tapped answer, or -1.
+async function askOne(x, tag) {
+  pop(askHtml(x, shuffle(x.options.map((_, i) => i)), tag)); document.activeElement?.blur?.();
+  const p = S.pop, end = Date.now() + LIMIT * 1000; p.pick = null;
+  $('#pop .clock i').style.animationDuration = LIMIT + 's';
+  while (p.pick === null && Date.now() < end) { const n = Math.ceil((end - Date.now()) / 1000), el = $('#left'); if (el && el.textContent !== String(n)) { el.textContent = n; if (n <= 10) el.parentElement.classList.add('soon'); } await wait(100); }
+  const got = p.pick === null ? -1 : p.pick;
+  p.pick = got; for (const b of document.querySelectorAll('.opts button')) b.disabled = true;
+  if (got < 0 && $('#left')) $('#left').textContent = '0';
+  $('#pop .clock')?.classList.add('stop'); $('#op-' + got)?.classList.add('mine');
+  return got;
+}
+function showAnswer(x, got, a) {
+  $('#op-' + a)?.classList.add('right'); if (got >= 0 && got !== a) $('#op-' + got)?.classList.add('wrong');
+  return got === a ? '<p class="big">That’s right!</p>' : `<p class="big">${got < 0 ? 'Time’s up' : 'Not this time'}</p><p>The answer is <b>${esc(x.options[a])}</b>.</p>`;
+}
+const choiceHtml = (s, q) => `<p>Pick ${me.kid ? 'your' : 'the'} prize:</p><div class="bar"><button class="go" id="take-money" data-do="takePrize" data-v="money|${esc(s.id)}">${money(q.money)}</button><button class="go" id="take-entries" data-do="takePrize" data-v="entries|${esc(s.id)}">${q.entries} sweepstakes ${q.entries === 1 ? 'entry' : 'entries'}</button></div>`;
+async function runQuiz(s) {
+  if (quizOf(s)) return pop('');
+  if (S.quizzes.length && !freshFor(s.kid).length || !quizSet().ids.length) { pop(''); return toast('There’s no new question right now. It’s saved under Prizes until a parent opens the site.'); }
+  const fresh = freshFor(s.kid), qid = fresh[Math.floor(Math.random() * fresh.length)], set = quizSet();
+  const p = S.pop = { quiz: s.id, going: true };
+  $('#quizgo')?.setAttribute('disabled', '');
+  let x, a = null, got = -1;
+  S.failed = false; await save(() => db.openQuiz(s.id, { kid: s.kid, qid, money: set.money, entries: set.entries }));
+  if (S.failed) { S.failed = false; return pop(''); }
+  for (let i = 0; i < 4 && !x; i++) { try { x = (await db.doc('questions/' + qid).get()).data(); } catch { await wait(700); } }
+  if (x) { S.pop = p; got = await askOne(x, ''); }
+  const put = d => db.doc('quizzes/' + s.id).update(d);
+  let ok = false; for (let i = 0; i < 3 && !ok; i++) { try { await put({ pick: got }); ok = true; } catch (e) { if (e?.code === 'denied') { got = -1; } else await wait(700); } }
+  try { a = (await db.doc('answers/' + qid).get()).data().a; await put({ right: got === a }); } catch {}
+  p.going = false;
+  if (S.pop !== p) return;
+  if (!x || a === null) { pop(''); return toast('The connection dropped, so this one counts as a miss.'); }
+  $('#won').innerHTML = showAnswer(x, got, a) + (got === a ? choiceHtml(s, set) : '');
+  $('#spinbar').innerHTML = got === a ? '' : '<button class="go" id="fine" data-do="shut">Done</button>';
+  $('#won').scrollIntoView?.({ block: 'nearest' }); $('#take-money, #fine')?.focus?.({ preventScroll: true });
+}
+async function practiceQuiz() {
+  const p = S.pop; p.going = true;
+  const got = await askOne(SAMPLE, 'Practice · '); p.going = false; if (S.pop !== p) return;
+  $('#won').innerHTML = showAnswer(SAMPLE, got, SAMPLE.a) + (got === SAMPLE.a ? `<p>In a real spin this would win ${quizPrizes()}.</p>` : '');
+  $('#spinbar').innerHTML = '<button class="go" id="again" data-do="practice">Practice again</button><button class="quiet" id="fine" data-do="shut">Done</button>';
+  $('#won').scrollIntoView?.({ block: 'nearest' }); $('#again')?.focus?.({ preventScroll: true });
+}
+// Left open too long, on a closed page or a lost phone: it counts as a miss
+function closeOld() {
+  for (const q of S.quizzes) if (mine(q.kid) && q.opened && q.pick === undefined && Date.now() - q.opened > LATE && !closeOld.did?.has(q.id)) { (closeOld.did ||= new Set()).add(q.id); db.doc('quizzes/' + q.id).update({ pick: -1 }).then(() => db.doc('quizzes/' + q.id).update({ right: false })).catch(() => {}); }
+}
+// Once a kid has had every question, a parent's visit puts the whole list back for them
+function refill() {
+  if (!S.know || !S.seenAll) return;
+  for (const k of cfg().kids) if (quizSet().ids.length && S.quizzes.some(q => q.kid === k.id && !q.again) && !freshFor(k.id).length && !refill.busy) {
+    refill.busy = true;
+    const old = S.quizzes.filter(q => q.kid === k.id && !q.again);
+    (async () => { for (const q of old) await db.doc('quizzes/' + q.id).update({ again: true }); await db.many(quizSet().ids.concat(old.map(q => q.qid)).filter((x, i, xs) => xs.indexOf(x) === i).map(id => [`seen/${k.id}_${id}`, null])); })().catch(() => {}).then(() => { refill.busy = false; });
+  }
+}
+function quizSetup(no) {
+  if (!S.know) return S.extras ? '<h2>Knowledge questions</h2><p>These turn on once the newest rules are published in Firebase.</p>' : '';
+  const set = quizSet(), f = S.qForm, by = {};
+  for (const x of S.questions) (by[x.subject] ||= []).push(x);
+  const t = (k, label, v) => `<label>${label}<input id="qf-${k}" data-qf="${k}" maxlength="200" autocomplete="off" value="${esc(v)}"${no}></label>`;
+  const form = f ? `<form id="qform" class="rows card-pad">${t('subject', 'Subject', f.subject)}${t('q', 'Question', f.q)}${t('right', 'Right answer', f.right)}${f.wrong.map((w, i) => t('w' + i, `Wrong answer ${i + 1}`, w)).join('')}<div class="bar"><button class="go" id="qf-save"${no}>Save</button><button type="button" id="qf-no" data-do="qCancel">Cancel</button>${f.id ? `<button type="button" class="quiet" id="qf-del" data-do="qDrop" data-v="${esc(f.id)}"${no}>Delete this question</button>` : ''}</div></form>` : '';
+  const load = `<form id="qload" class="rows"><label>One question to a line: subject | question | right answer | wrong | wrong | wrong<textarea id="q-text" spellcheck="false" autocomplete="off"></textarea></label><div class="bar"><button class="go" id="q-load"${no}>Load the questions</button></div></form>`;
+  return `<h2>Knowledge questions</h2><p>${S.questions.length ? `${S.questions.length} questions. The kids can’t see this list or the answers.` : 'No questions yet. The Knowledge slice joins the wheel once at least 10 are in.'}</p><div class="kid3"><label>Dollars for a right answer<input id="qz-money" data-set="quizNum" data-v="money" inputmode="decimal" autocomplete="off" value="${esc(set.money)}"${no}></label><label>Or sweepstakes entries<input id="qz-entries" data-set="quizNum" data-v="entries" inputmode="numeric" autocomplete="off" value="${esc(set.entries)}"${no}></label></div>
+    ${form}<div class="bar">${f ? '' : `<button id="q-new" data-do="qNew"${no}>Add a question</button>`}${S.questions.length ? `<button id="q-show" data-do="qShow">${S.qOpen ? 'Hide the list' : 'See and edit the list'}</button><button id="q-more" data-do="qMore">${S.qLoad ? 'Close' : 'Paste in several'}</button>` : ''}</div>${!S.questions.length || S.qLoad ? load : ''}
+    ${S.qOpen ? Object.keys(by).sort().map(k => `<h3 class="sub">${esc(k)}</h3><ul class="list hist">${by[k].sort((a, b) => a.q.localeCompare(b.q)).map(x => `<li><span>${esc(x.q)}<br><small class="soft">${esc(x.options[S.keys[x.id]] ?? '')}</small></span><button class="quiet" id="qe-${esc(x.id)}" data-do="qEdit" data-v="${esc(x.id)}" aria-label="Edit ${esc(x.q)}"${no}>Edit</button></li>`).join('')}</ul>`).join('') : ''}`;
+}
+const qId = () => 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const qDocs = (id, x) => { const options = shuffle([x.right, ...x.wrong]); return [['questions/' + id, { subject: x.subject, q: x.q, options }], ['answers/' + id, { a: options.indexOf(x.right) }]]; };
+function saveQuestion() {
+  const f = S.qForm, v = k => String(f[k] || '').trim(), x = { subject: v('subject'), q: v('q'), right: v('right'), wrong: f.wrong.map(w => w.trim()) };
+  if ([x.subject, x.q, x.right, ...x.wrong].some(y => !y)) return toast('Fill in every box first.');
+  if (new Set([x.right, ...x.wrong].map(y => y.toLowerCase())).size !== 4) return toast('The four answers have to be different.');
+  const id = f.id || qId(), ids = quizSet().ids;
+  S.qForm = null; document.activeElement?.blur?.();
+  save(() => db.many([...qDocs(id, x), ['config/quiz', { ...quizSet(), ids: ids.includes(id) ? ids : [...ids, id] }]]), f.id ? 'Question changed.' : 'Question added.');
+}
+async function loadQuestions(text) {
+  const { good, bad } = readQuestions(text), have = new Set(S.questions.map(x => x.q.toLowerCase())), add = good.filter(x => !have.has(x.q.toLowerCase()) && have.add(x.q.toLowerCase())).slice(0, 200);
+  if (bad.length) return toast(`Line ${bad.slice(0, 3).join(', ')} needs a subject, a question and four different answers, with | between them.`);
+  if (!add.length) return toast(good.length ? 'Those questions are already in.' : 'Paste the questions in first.');
+  document.activeElement?.blur?.();
+  const rows = add.map(x => [qId(), x]), ids = [...quizSet().ids, ...rows.map(r => r[0])], next = ids.length >= 10 && S.wheel ? withQuiz(S.wheel) : null;
+  S.failed = false; S.qLoad = false;
+  await save(() => db.many([...rows.flatMap(([id, x]) => qDocs(id, x)), ['config/quiz', { ...quizSet(), ids }], ...(next ? [['config/wheel', next]] : [])]), `${add.length} questions are in.${next ? ' Knowledge is on the wheel.' : ''}`);
+  S.failed = false;
 }
 
 // ---------- Prizes and the yearly sweepstakes ----------
 const yearOf = ms => Math.max(+cfg().start.slice(0, 4), new Date(ms).getFullYear());
-const entries = year => { const out = {}; for (const s of S.spins) if (!s.void && prize(s)?.kind === 'entry' && yearOf(s.at) === year) out[s.kid] = (out[s.kid] || 0) + 1; return out; };
+const entries = year => { const out = {}; for (const s of S.spins) if (!s.void && yearOf(s.at || 0) === year) { const n = prize(s)?.kind === 'entry' ? 1 : quizOf(s)?.choice === 'entries' ? quizOf(s).entries : 0; if (n) out[s.kid] = (out[s.kid] || 0) + n; } return out; };
 function sweepBox(year) {
   const w = S.sweeps['y' + year] || {}, n = entries(year), sum = Object.values(n).reduce((a, b) => a + b, 0), top = Math.max(1, ...Object.values(n)), open = today() >= `${year}-12-01`, par = me.role === 'parent';
   return `<section class="race"><h2>${year} sweepstakes</h2>${par ? `<label>Prize<input id="sw-${year}" data-set="sweep" data-v="${year}" maxlength="80" autocomplete="off" placeholder="What the winner gets" value="${esc(w.prize || '')}"${dis(!can())}></label>` : `<p>${w.prize ? `The prize: <b>${esc(w.prize)}</b>` : 'The prize is still a surprise.'}</p>`}
@@ -288,20 +390,20 @@ function alertSetup(no) {
 function wheelSetup(no) {
   if (!S.extras) return '<h2>Prize wheel, takeovers and alerts</h2><p>These turn on once the new rules are published in Firebase.</p>';
   const w = wheel(), kinds = v => Object.entries(KINDS).map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('');
-  return `<h2>Prize wheel</h2><label class="check"><input type="checkbox" id="won-on" data-set="wOn"${w.on ? ' checked' : ''}${no}>A full week earns a spin</label><p class="soft">A bigger share means a bigger slice and a better chance.</p><div class="rows">${w.slices.map(x => `<div class="row slice"><label>Prize<input id="wn-${esc(x.id)}" data-set="wName" data-v="${esc(x.id)}" maxlength="40" value="${esc(x.name)}"${no}></label><label>Kind<select id="wk-${esc(x.id)}" data-set="wKind" data-v="${esc(x.id)}"${no}>${kinds(x.kind)}</select></label><label>Share<input id="wo-${esc(x.id)}" data-set="wOdds" data-v="${esc(x.id)}" inputmode="decimal" autocomplete="off" value="${esc(x.odds)}"${no}></label>${x.kind === 'money' ? `<label>Dollars<input id="wa-${esc(x.id)}" data-set="wAmount" data-v="${esc(x.id)}" inputmode="decimal" autocomplete="off" value="${esc(x.amount)}"${no}></label>` : ''}<button class="quiet" id="wx-${esc(x.id)}" data-do="wDrop" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}"${dis(!boss() || live(w.slices).length <= 2 && x.odds > 0)}>Remove</button><p class="soft">Chance: ${chance(x, w.slices)}</p></div>`).join('')}</div><div class="bar"><button id="w-add" data-do="wAdd"${dis(!boss() || w.slices.length >= 16)}>Add a prize</button></div>`;
+  return `<h2>Prize wheel</h2><label class="check"><input type="checkbox" id="won-on" data-set="wOn"${w.on ? ' checked' : ''}${no}>A full week earns a spin</label><label class="check"><input type="checkbox" id="w-prac" data-set="wPractice"${w.practice === false ? '' : ' checked'}${no}>Show a practice spin that wins nothing</label><p class="soft">A bigger share means a bigger slice and a better chance.</p><div class="rows">${w.slices.map(x => `<div class="row slice"><label>Prize<input id="wn-${esc(x.id)}" data-set="wName" data-v="${esc(x.id)}" maxlength="40" value="${esc(x.name)}"${no}></label><label>Kind<select id="wk-${esc(x.id)}" data-set="wKind" data-v="${esc(x.id)}"${no}>${kinds(x.kind)}</select></label><label>Share<input id="wo-${esc(x.id)}" data-set="wOdds" data-v="${esc(x.id)}" inputmode="decimal" autocomplete="off" value="${esc(x.odds)}"${no}></label>${x.kind === 'money' ? `<label>Dollars<input id="wa-${esc(x.id)}" data-set="wAmount" data-v="${esc(x.id)}" inputmode="decimal" autocomplete="off" value="${esc(x.amount)}"${no}></label>` : ''}<button class="quiet" id="wx-${esc(x.id)}" data-do="wDrop" data-v="${esc(x.id)}" aria-label="Remove ${esc(x.name)}"${dis(!boss() || live(w.slices).length <= 2 && x.odds > 0)}>Remove</button><p class="soft">Chance: ${chance(x, w.slices)}</p></div>`).join('')}</div><div class="bar"><button id="w-add" data-do="wAdd"${dis(!boss() || w.slices.length >= 16)}>Add a prize</button></div>`;
 }
 
 const views = {
   prizes() {
     const par = me.role === 'parent', ks = par ? cfg().kids : cfg().kids.filter(k => k.id === me.kid), w = wheel();
     const spins = ks.map(k => { const n = nextSpin(k.id); return n ? `<button class="go" id="sp-${k.id}" data-do="openSpin" data-v="${k.id}"${dis(!can())}>${par ? `Spin for ${esc(k.name)}` : 'Spin the wheel'}</button>` : ''; }).join('');
-    const held = S.spins.filter(s => ks.some(k => k.id === s.kid) && !s.void && ['other', 'gift'].includes(prize(s)?.kind)).sort((a, b) => b.at - a.at);
-    const row = s => { const x = prize(s), g = s.gift, txt = x.kind === 'gift' ? (g ? `Gave a chore to ${esc(kidName(g.to))}, week of ${nice(g.week)}` : 'A chore still to give away') : s.used ? `Used ${nice(s.used)}` : 'Not used yet';
-      return `<li><span>${par ? esc(kidName(s.kid)) + ': ' : ''}${esc(x.name)}<br><small class="soft">${txt}</small></span>${x.kind === 'gift' && !g ? `<button id="gv-${esc(s.id)}" data-do="openGive" data-v="${esc(s.id)}"${dis(!can())}>Choose</button>` : ''}${par && x.kind === 'other' ? `<button id="us-${esc(s.id)}" data-do="used" data-v="${esc(s.id)}"${dis(!can())}>${s.used ? 'Not used after all' : 'Mark used'}</button>` : ''}${par ? `<button class="quiet" id="vo-${esc(s.id)}" data-do="void" data-v="${esc(s.id)}"${dis(!can())}>Cancel</button>` : ''}</li>`; };
+    const held = S.spins.filter(s => ks.some(k => k.id === s.kid) && !s.void && ['other', 'gift', 'quiz'].includes(prize(s)?.kind)).sort((a, b) => b.at - a.at);
+    const row = s => { const x = prize(s), g = s.gift, txt = x.kind === 'gift' ? (g ? `Gave a chore to ${esc(kidName(g.to))}, week of ${nice(g.week)}` : 'A chore still to give away') : x.kind === 'quiz' ? quizState(s) + (par && quizOf(s) && S.know ? `<br>${esc(S.questions.find(y => y.id === quizOf(s).qid)?.q || 'A question since deleted')}` : '') : s.used ? `Used ${nice(s.used)}` : 'Not used yet';
+      return `<li><span>${par ? esc(kidName(s.kid)) + ': ' : ''}${esc(x.name)}<br><small class="soft">${txt}</small></span>${x.kind === 'gift' && !g ? `<button id="gv-${esc(s.id)}" data-do="openGive" data-v="${esc(s.id)}"${dis(!can())}>Choose</button>` : ''}${x.kind === 'quiz' && quizLeft(s) ? `<button id="qz-${esc(s.id)}" data-do="openQuiz" data-v="${esc(s.id)}"${dis(!can())}>${quizOf(s) ? 'Pick the prize' : 'Answer it'}</button>` : ''}${par && x.kind === 'other' ? `<button id="us-${esc(s.id)}" data-do="used" data-v="${esc(s.id)}"${dis(!can())}>${s.used ? 'Not used after all' : 'Mark used'}</button>` : ''}${par ? `<button class="quiet" id="vo-${esc(s.id)}" data-do="void" data-v="${esc(s.id)}"${dis(!can())}>Cancel</button>` : ''}</li>`; };
     const year = yearOf(Date.now()), last = year - 1, old = entries(last), years = [year, ...(Object.keys(old).length ? [last] : [])];
     const recent = S.spins.filter(s => s.at && !s.void).sort((a, b) => b.at - a.at).slice(0, 8);
     return ['var(--p)', `<h1>Prizes</h1><p class="lead">${w.on ? 'Finish a full week. Once a parent approves it, there’s a spin.' : 'The wheel is off right now.'}</p>${spins ? `<div class="bar">${spins}</div>` : ''}`,
-      `<div class="two"><section>${w.on ? `<h2>The wheel</h2>${wheelArt(w.slices)}<details><summary>Every prize and its chance</summary>${oddsList(w.slices)}</details>` : ''}</section><section><h2>${par ? 'Prizes to hand out' : 'Your prizes'}</h2>${held.length ? `<ul class="list hist">${held.map(row).join('')}</ul>` : '<p class="soft">Nothing here yet.</p>'}${recent.length ? `<h2>Latest spins</h2><ul class="list hist">${recent.map(s => `<li><span>${esc(kidName(s.kid))}: ${esc(prize(s).name)}</span><small class="soft">${nice(dayOf(s.at))}</small></li>`).join('')}</ul>` : ''}${years.map(sweepBox).join('')}</section></div>`];
+      `<div class="two"><section>${w.on ? `<h2>The wheel</h2>${wheelArt(w.slices)}${w.practice === false ? '' : `<div class="bar"><button id="practice" data-do="practice">Practice spin</button><span class="soft">Wins nothing and uses up nothing.</span></div>`}<details><summary>Every prize and its chance</summary>${oddsList(w.slices)}</details>` : ''}</section><section><h2>${par ? 'Prizes to hand out' : 'Your prizes'}</h2>${held.length ? `<ul class="list hist">${held.map(row).join('')}</ul>` : '<p class="soft">Nothing here yet.</p>'}${recent.length ? `<h2>Latest spins</h2><ul class="list hist">${recent.map(s => `<li><span>${esc(kidName(s.kid))}: ${esc(prize(s).name)}</span><small class="soft">${nice(dayOf(s.at))}</small></li>`).join('')}</ul>` : ''}${years.map(sweepBox).join('')}</section></div>`];
   },
 
   calendar() {
@@ -375,6 +477,7 @@ const views = {
     const hist = [
       ...counted().flatMap(([w, d]) => Object.entries(d.approved || {}).filter(([, a]) => a).map(([kid, a]) => ({ on: a.on, at: a.at || 0, kid, c: d.cfg, text: `${a.missed ? `missed ${a.missed} in` : a.gave ? 'gave up a chore in' : 'finished'} the week of ${nice(w)}${a.bonus ? `, with a ${money(a.bonus)} streak bonus` : ''}${a.helped ? `, with ${money(a.helped)} for a chore taken over` : ''}`, n: a.amount }))),
       ...S.spins.filter(s => !s.void && prize(s)?.kind === 'money').map(s => ({ on: dayOf(s.at), at: s.at, kid: s.kid, c: cfg(), text: 'won on the wheel', n: prize(s).amount })),
+      ...S.spins.filter(s => quizOf(s)?.choice === 'money').map(s => ({ on: dayOf(s.at), at: s.at, kid: s.kid, c: cfg(), text: 'won with Knowledge', n: quizOf(s).money })),
       ...S.pays.map(p => ({ on: p.on, at: p.at || 0, kid: p.kid, c: cfg(), text: 'was paid', n: -p.amount, id: p.id }))
     ].sort((a, b) => b.at - a.at);
     return ['var(--p)', weekBar() + '<h1>Payday</h1><p class="lead">Sunday is check day. Look the work over, then approve what each kid earned.</p>',
@@ -393,7 +496,7 @@ const views = {
       <h2>Streak bonus and mulligans</h2><div class="kid3"><label>Bonus for a full week, in dollars<input id="sPer" data-set="rule" data-v="sPer" inputmode="decimal" autocomplete="off" value="${esc(rule('sPer'))}"${no}></label><label>Full weeks in a row before it starts<input id="sAfter" data-set="rule" data-v="sAfter" inputmode="numeric" autocomplete="off" value="${esc(rule('sAfter'))}"${no}></label><label>Most the bonus can reach, 0 for no limit<input id="sCap" data-set="rule" data-v="sCap" inputmode="decimal" autocomplete="off" value="${esc(rule('sCap'))}"${no}></label></div><p class="soft">Weekly bonus after ${rule('sAfter')} full weeks: ${[1, 2, 3, 4].map(i => money(bonusFor(rule('sAfter') + i - 1, cfg()))).join(', ')} and so on.</p><label class="check"><input type="checkbox" id="sGrow" data-set="flag" data-v="sGrow"${rule('sGrow') ? ' checked' : ''}${no}>The bonus grows with each full week in a row</label><label class="check"><input type="checkbox" id="mull" data-set="flag" data-v="mull"${rule('mull') ? ' checked' : ''}${no}>Each kid gets one mulligan a month</label>
       <h2>Dish nights</h2><div class="bar"><span>Nights for Mom and Dad:</span><button id="p1" data-do="nights" data-v="1"${no}>One, Sunday</button><button id="p2" data-do="nights" data-v="2"${no}>Two, Saturday and Sunday</button></div><div class="nights">${nights}</div><label class="check"><input type="checkbox" id="drot" data-set="drot"${c.dishRotate ? ' checked' : ''}${no}>Move the kids’ nights to the next kid each week</label>
       <h2>Other chores</h2><div class="rows">${rows}</div><div class="bar"><button id="shift" data-do="shift"${no}>Move this week’s turns to the next kid</button></div>
-      <h2>Add a chore</h2><form id="add" class="row"><label>Chore<input id="add-name" data-draft maxlength="60" autocomplete="off" value="${esc(d['add-name'] || '')}"${no}></label><label>Who<select id="add-who" data-draft${no}>${whoOpts(d['add-who'] || 'rotate')}</select></label><label>When<select id="add-day" data-draft${no}>${dayOpts(d['add-day'] ?? -1)}</select></label><button class="go" id="add-go"${no}>Add</button></form>${wheelSetup(no)}${alertSetup(no)}`];
+      <h2>Add a chore</h2><form id="add" class="row"><label>Chore<input id="add-name" data-draft maxlength="60" autocomplete="off" value="${esc(d['add-name'] || '')}"${no}></label><label>Who<select id="add-who" data-draft${no}>${whoOpts(d['add-who'] || 'rotate')}</select></label><label>When<select id="add-day" data-draft${no}>${dayOpts(d['add-day'] ?? -1)}</select></label><button class="go" id="add-go"${no}>Add</button></form>${wheelSetup(no)}${quizSetup(no)}${alertSetup(no)}`];
   }
 };
 
@@ -412,7 +515,7 @@ function paint() {
   $('nav div').style.gridTemplateColumns = `repeat(${links.filter(a => !a.hidden).length},minmax(0,1fr))`;
   const badge = (h, n) => { const a = $(`nav a[href="${h}"]`); if (a) a.classList.toggle('dot', !!n); };
   badge('#payday', S.extras && Object.keys(S.weeks).some(w => w >= cfg().start && cfg().kids.some(k => asked(w, k.id) > 0 && !okd(w, k.id))));
-  badge('#prizes', S.extras && cfg().kids.some(k => mine(k.id) && nextSpin(k.id)));
+  badge('#prizes', S.extras && cfg().kids.some(k => mine(k.id) && (nextSpin(k.id) || (me.kid && S.spins.some(s => s.kid === k.id && quizLeft(s))))));
   greet();
 }
 const catchUp = () => { if (draw.due) draw(); };
@@ -458,6 +561,13 @@ async function loadAll(text) {
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const quick = () => matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 function setWheel(edit, msg, undo) { save(() => { const next = copy(wheel()); edit(next); return db.doc('config/wheel').set(next).then(() => { S.wheel = next; }); }, msg, undo); }
+async function turnTo(disc, slices, won, spot) {
+  const sum = odds(slices); let a = 0; for (const x of live(slices)) { if (x.id === won.id) break; a += x.odds; }
+  const stop = a / sum * 360 + won.odds / sum * 360 * (.2 + .6 * spot);
+  disc.classList.remove('warm'); void disc.getBoundingClientRect?.();
+  disc.style.transition = quick() ? 'none' : 'transform 5s cubic-bezier(.12,.72,.1,1)'; disc.style.transform = `rotate(${360 * 7 - stop}deg)`;
+  await wait(quick() ? 50 : 5200);
+}
 const slice = (w, id) => w.slices.find(x => x.id === id);
 const acts = {
   shut() { pop(''); },
@@ -492,16 +602,43 @@ const acts = {
     S.failed = false; await save(() => db.spin(id, { kid: p.kid, week: p.w, slices }));
     let s; for (let i = 0; i < 300 && !S.failed && !(s = S.spins.find(x => x.id === id && x.at)); i++) await wait(50);
     if (!s) { S.failed = false; return pop(''); }
-    const xs = live(s.slices), won = prize(s), sum = odds(s.slices); let a = 0; for (const x of xs) { if (x.id === won.id) break; a += x.odds; }
-    const w = won.odds / sum * 360, stop = a / sum * 360 + w * (.2 + .6 * ((s.at % 997) / 997));
-    disc.classList.remove('warm'); void disc.getBoundingClientRect?.();
-    disc.style.transition = quick() ? 'none' : 'transform 5s cubic-bezier(.12,.72,.1,1)'; disc.style.transform = `rotate(${360 * 7 - stop}deg)`;
-    await wait(quick() ? 50 : 5200);
+    const won = prize(s);
+    await turnTo(disc, s.slices, won, (s.at % 997) / 997);
     if (S.pop !== p) return;
+    if (won.kind === 'quiz') p.going = false;
     $('#won').innerHTML = wonText(s);
-    $('#spinbar').innerHTML = won.kind === 'gift' ? '' : '<button class="go" id="fine" data-do="shut">Done</button>';
-    $('#won').scrollIntoView?.({ block: 'nearest' }); $('#fine, #g-key')?.focus?.({ preventScroll: true });
+    $('#spinbar').innerHTML = won.kind === 'gift' ? '' : won.kind === 'quiz' ? `<button class="go" id="quizgo" data-do="startQuiz" data-v="${esc(s.id)}">I’m ready</button><button class="quiet" id="later" data-do="shut">Later</button>` : '<button class="go" id="fine" data-do="shut">Done</button>';
+    $('#won').scrollIntoView?.({ block: 'nearest' }); $('#fine, #g-key, #quizgo')?.focus?.({ preventScroll: true });
   },
+  practice() {
+    S.pop = { practice: true };
+    pop(`<h2 id="pop-h">Practice spin</h2><p>Just for fun. Nothing is won, saved or used up.</p>${wheelArt(wheel().slices)}<div id="won" aria-live="polite"></div><div class="bar" id="spinbar"><button class="go" id="pspin" data-do="practiceSpin">Spin the wheel</button><button class="quiet" id="later" data-do="shut">Close</button></div>`);
+  },
+  async practiceSpin() {
+    const p = S.pop; if (!p?.practice || p.going) return;
+    p.going = true; $('#pspin').disabled = true; $('#later').hidden = true;
+    const slices = copy(wheel().slices), x = land(slices, Math.random());
+    await turnTo($('#pop .disc'), slices, x, Math.random());
+    p.going = false; if (S.pop !== p) return;
+    $('#won').innerHTML = `<p class="big">${esc(x.name)}</p><p>${x.kind === 'quiz' ? 'Want to try a sample question? It doesn’t count either.' : 'That was practice, so it doesn’t count.'}</p>`;
+    $('#spinbar').innerHTML = `${x.kind === 'quiz' ? '<button class="go" id="sample" data-do="sample">Try the sample</button>' : ''}<button${x.kind === 'quiz' ? '' : ' class="go"'} id="again" data-do="practice">Practice again</button><button class="quiet" id="fine" data-do="shut">Done</button>`;
+    $('#won').scrollIntoView?.({ block: 'nearest' }); $('#sample, #again')?.focus?.({ preventScroll: true });
+  },
+  sample() { if (S.pop?.practice && !S.pop.going) practiceQuiz(); },
+  pick(v) { if (S.pop && S.pop.pick === null) S.pop.pick = +v; },
+  startQuiz(id) { const s = S.spins.find(x => x.id === id); if (s && mine(s.kid) && !S.pop?.going) runQuiz(s); },
+  openQuiz(id) {
+    const s = S.spins.find(x => x.id === id), q = s && quizOf(s); if (!s || !quizLeft(s)) return draw();
+    S.pop = { quiz: id };
+    pop(q ? `<h2 id="pop-h">Knowledge</h2><p class="big">That was right!</p>${choiceHtml(s, q)}` : `<h2 id="pop-h">Knowledge</h2>${wonText(s)}<div class="bar"><button class="go" id="quizgo" data-do="startQuiz" data-v="${esc(id)}">I’m ready</button><button class="quiet" id="later" data-do="shut">Later</button></div>`);
+  },
+  takePrize(v) { const [what, id] = v.split('|'), s = S.spins.find(x => x.id === id), q = s && quizOf(s); pop(''); if (q && !q.choice) save(() => db.doc('quizzes/' + id).update({ choice: what }), what === 'money' ? `${money(q.money)} added.` : `${q.entries} sweepstakes entries added.`); },
+  qNew() { S.qForm = { subject: '', q: '', right: '', wrong: ['', '', ''] }; draw(); setTimeout(() => $('#qf-subject')?.focus(), 60); },
+  qEdit(id) { const x = S.questions.find(y => y.id === id), a = S.keys[id]; if (!x) return; S.qForm = { id, subject: x.subject, q: x.q, right: x.options[a] || '', wrong: x.options.filter((_, i) => i !== a) }; draw(); setTimeout(() => $('#qform')?.scrollIntoView?.({ block: 'center' }), 60); },
+  qCancel() { S.qForm = null; draw(); },
+  qShow() { S.qOpen = !S.qOpen; draw(); },
+  qMore() { S.qLoad = !S.qLoad; draw(); },
+  qDrop(id) { const x = S.questions.find(y => y.id === id), a = S.keys[id], was = copy(quizSet()); S.qForm = null; if (x) save(() => db.many([['questions/' + id, null], ['answers/' + id, null], ['config/quiz', { ...quizSet(), ids: quizSet().ids.filter(i => i !== id) }]]), 'Question deleted.', () => save(() => db.many([['questions/' + id, { subject: x.subject, q: x.q, options: x.options }], ['answers/' + id, { a }], ['config/quiz', was]]), 'Put back.')); else draw(); },
   used(id) { const s = S.spins.find(x => x.id === id), was = s.used || ''; save(() => db.doc('spins/' + id).update({ used: was ? '' : today() }), was ? 'Marked as not used.' : 'Marked as used.', () => save(() => db.doc('spins/' + id).update({ used: was }), 'Put back.')); },
   void(id) { save(() => db.doc('spins/' + id).update({ void: true }), 'Prize cancelled.', () => save(() => db.doc('spins/' + id).update({ void: false }), 'Put back.')); },
   drawing(y) { const n = entries(+y), kid = pickWinner(n); if (kid) save(() => db.doc('config/sweeps').update({ ['y' + y]: { winner: { kid, on: today(), entries: n } } }), `${kidName(kid)} won the ${y} sweepstakes!`); },
@@ -580,6 +717,8 @@ const sets = {
   kname(v, id) { if (v.trim()) setCfg(c => { c.kids.find(k => k.id === id).name = v.trim(); }); else draw(); },
   amount(v) { const n = amountOf(v); if (n > 0) setCfg(c => { c.amount = n; }); else { toast('Enter an amount above zero, like 10.'); draw(); } },
   sweep(v, y) { save(() => db.doc('config/sweeps').update({ ['y' + y]: { prize: v.trim() } }), 'Prize saved.'); },
+  wPractice(v) { setWheel(w => { w.practice = v; }); },
+  quizNum(v, k) { const n = amountOf(v); if (n >= 0 && (k === 'money' || Number.isInteger(n)) && n <= 100) save(() => db.doc('config/quiz').set({ ...quizSet(), [k]: n })); else { toast('Enter a number, 0 or more.'); draw(); } },
   wOn(v) { setWheel(w => { w.on = v; }); },
   wName(v, id) { if (v.trim()) setWheel(w => { const x = slice(w, id); x.name = v.trim(); delete x.short; }); else draw(); },
   wKind(v, id) { setWheel(w => { const x = slice(w, id); x.kind = v; x.amount = v === 'money' ? x.amount || 1 : 0; }); },
@@ -604,7 +743,7 @@ const sets = {
   cday(v, id) { setCfg(c => { c.chores.find(x => x.id === id).day = +v; }); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; if (typing()) document.activeElement.blur(); acts[b.dataset.do](b.dataset.v); });
-document.addEventListener('input', e => { const k = e.target.dataset.ev; if (k && S.form) { if (k === 'kids') S.form.kids = [...document.querySelectorAll('[data-ev=kids]:checked')].map(x => x.value); else S.form[k] = e.target.value; if (k === 'repeat') draw(); } if (e.target.matches('[data-draft]')) S.draft[e.target.id] = e.target.value; });
+document.addEventListener('input', e => { const k = e.target.dataset.ev; if (k && S.form) { if (k === 'kids') S.form.kids = [...document.querySelectorAll('[data-ev=kids]:checked')].map(x => x.value); else S.form[k] = e.target.value; if (k === 'repeat') draw(); } const g = e.target.dataset.qf; if (g && S.qForm) { if (/^w\d$/.test(g)) S.qForm.wrong[+g[1]] = e.target.value; else S.qForm[g] = e.target.value; } if (e.target.matches('[data-draft]')) S.draft[e.target.id] = e.target.value; });
 document.addEventListener('change', e => { const f = e.target.dataset.set; if (f) sets[f](e.target.type === 'checkbox' ? e.target.checked : e.target.value, e.target.dataset.v); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#main input[data-set]')) e.target.blur(); });
 document.addEventListener('submit', e => {
@@ -616,6 +755,8 @@ document.addEventListener('submit', e => {
     document.activeElement?.blur?.();
     return void setCfg(c => { c.kids.forEach((k, i) => { k.name = names[i]; }); }, null);
   }
+  if (e.target.id === 'qform') return saveQuestion();
+  if (e.target.id === 'qload') return void loadQuestions($('#q-text').value);
   if (e.target.id === 'give') return void giveAway();
   if (e.target.id === 'evform') { if (typing()) document.activeElement.blur(); return saveEvent(); }
   const name = $('#add-name').value.trim(), who = $('#add-who').value, day = +$('#add-day').value;
@@ -665,6 +806,16 @@ function startExtras() {
   const seed = () => { if (S.extras && missing && S.cfg && me.role === 'parent') { missing = false; db.doc('config/wheel').set(WHEEL).catch(() => {}); } }; // the rules check each spin against the saved wheel
   list('spins', xs => { S.spins = xs; }); list('offers', xs => { S.offers = xs; }); list('devices', xs => { S.devices = xs; });
   db.doc('config/wheel').onSnapshot(s => { S.wheel = s.exists ? s.data() : null; missing = !s.exists && !s.metadata.fromCache; seed(); draw(); }, () => {});
+  // Knowledge came later and has rules of its own, so it switches on by itself
+  let qs, ks;
+  const both = () => { if (qs && ks) { S.know = true; refill(); draw(); } };
+  db.collection('quizzes').onSnapshot(s => { S.quizzes = s.docs.map(d => ({ ...d.data(), id: d.id })); if (!s.metadata.fromCache) S.seenAll = true; closeOld(); refill(); draw(); }, () => {});
+  setInterval(closeOld, 20000);
+  db.doc('config/quiz').onSnapshot(s => { S.quiz = s.exists ? s.data() : null; draw(); }, () => {});
+  if (me.role === 'parent') {
+    db.collection('questions').onSnapshot(s => { S.questions = s.docs.map(d => ({ ...d.data(), id: d.id })); qs = 1; both(); draw(); }, () => {});
+    db.collection('answers').onSnapshot(s => { S.keys = Object.fromEntries(s.docs.map(d => [d.id, d.data().a])); ks = 1; both(); draw(); }, () => {});
+  }
   db.doc('config/sweeps').onSnapshot(s => { S.sweeps = s.exists ? s.data() : {}; draw(); }, () => {});
   db.doc('config/alerts').onSnapshot(s => { S.alerts = s.exists ? s.data() : {}; draw(); }, () => {});
   A.current().then(sub => { S.here = sub; draw(); }, () => {});

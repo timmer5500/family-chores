@@ -97,5 +97,46 @@ service cloud.firestore {
       allow create, update: if kid() != '' && request.resource.data.who == kid() && id.matches(kid() + '_.*');
       allow delete: if kid() != '' && resource.data.who == kid();
     }
+
+    // Knowledge. The questions and their answers sit apart. A kid can read a question only once the
+    // clock on it has started, and its answer only after giving their own, once. Which kid has had
+    // which question is noted in /seen, so none comes up twice.
+    function quiz(id) { return get(/databases/$(database)/documents/quizzes/$(id)).data; }
+    function key(qid) { return get(/databases/$(database)/documents/answers/$(qid)).data.a; }
+    match /questions/{q} {
+      allow read, write: if parent();
+      allow get: if kid() != '' && exists(/databases/$(database)/documents/seen/$(kid() + '_' + q));
+    }
+    match /answers/{q} {
+      allow read, write: if parent();
+      allow get: if kid() != '' && quiz(get(/databases/$(database)/documents/seen/$(kid() + '_' + q)).data.spin).get('pick', null) != null;
+    }
+    match /seen/{id} {
+      allow read, write: if parent();
+      allow create: if kid() != '' && request.resource.data.keys().hasOnly(['spin'])
+        && id == kid() + '_' + getAfter(/databases/$(database)/documents/quizzes/$(request.resource.data.spin)).data.qid
+        && !exists(/databases/$(database)/documents/quizzes/$(request.resource.data.spin));
+    }
+    match /quizzes/{id} {
+      function new() { return request.resource.data; }
+      function set() { return get(/databases/$(database)/documents/config/quiz).data; }
+      function only(k) { return new().diff(resource.data).affectedKeys().hasOnly([k]) && resource.data.get(k, null) == null; }
+      allow read: if family();
+      allow write: if parent();
+      allow create: if kid() != '' && new().kid == kid()
+        && new().keys().hasOnly(['kid', 'qid', 'opened', 'money', 'entries'])
+        && new().opened == request.time
+        && get(/databases/$(database)/documents/spins/$(id)).data.kid == kid()
+        && new().qid in set().ids && new().money == set().money && new().entries == set().entries
+        && !exists(/databases/$(database)/documents/seen/$(kid() + '_' + new().qid))
+        && getAfter(/databases/$(database)/documents/seen/$(kid() + '_' + new().qid)).data.spin == id;
+      // One answer, within 30 seconds and a little for a slow connection. -1 is no answer.
+      allow update: if kid() != '' && resource.data.kid == kid() && only('pick') && new().pick is int
+        && (new().pick == -1 || (new().pick >= 0 && request.time < resource.data.opened + duration.value(40, 's')));
+      allow update: if kid() != '' && resource.data.kid == kid() && only('right') && resource.data.get('pick', null) != null
+        && new().right == (resource.data.pick == key(resource.data.qid));
+      allow update: if kid() != '' && resource.data.kid == kid() && only('choice') && resource.data.get('right', false) == true
+        && new().choice in ['money', 'entries'];
+    }
   }
 }

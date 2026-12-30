@@ -2,7 +2,7 @@
 
 A small website for a family's weekly chores, allowance and calendar. Each person signs in with their own name and password.
 
-- **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, and offer to take over a chore on Sundays. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
+- **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, answer Knowledge questions, and offer to take over a chore on Sundays. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
 - **Parents** do everything, including approving weeks, recording payments, events and setup.
 
 GitHub Pages serves these files. Firebase holds the logins and the saved chores. **Keep names, logins and passwords out of this repository, because it is public.**
@@ -32,6 +32,10 @@ Then open the site, sign in as a parent and type the kids' names, in the same or
 5. On each phone or tablet, sign in and tap **Turn on alerts here** at the bottom of Chores. An iPhone or iPad needs iOS 16.4 or later, with the site added to the home screen and opened from there.
 
 Messages are locked for one device before they leave the page, so the script can't read them.
+
+## Knowledge questions
+
+Parents add them on the site under **Setup**, **Knowledge questions**, one at a time or pasted in, one to a line: `subject | question | right answer | wrong | wrong | wrong`. They are saved in Firebase, never in this repository. A kid can read a question only once its clock has started, and the answer only after giving their own.
 
 **Forgotten password:** delete that user in Firebase and add them again with the same address. Their chores and money stay.
 
