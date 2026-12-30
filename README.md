@@ -2,7 +2,7 @@
 
 A small website for a family's weekly chores, allowance and calendar. Each person signs in with their own name and password.
 
-- **Kids** tick their own chores, use their monthly mulligan, and see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
+- **Kids** tick their own chores, use their monthly mulligan, say when they're done, spin the prize wheel after a full week, and offer to take over a chore on Sundays. They see everyone's progress. They can't change setup, approve weeks, or tick for someone else.
 - **Parents** do everything, including approving weeks, recording payments, events and setup.
 
 GitHub Pages serves these files. Firebase holds the logins and the saved chores. **Keep names, logins and passwords out of this repository, because it is public.**
@@ -23,6 +23,15 @@ GitHub:
 
 Then open the site, sign in as a parent and type the kids' names, in the same order as their logins in the rules.
 
+## Alerts on phones and tablets (optional)
+
+1. At script.google.com, start a new project, paste all of `alerts-script.gs` over what is there, and save.
+2. **Deploy**, then **New deployment**, type **Web app**. Execute as **Me**, access **Anyone**. Allow it when Google asks.
+3. Copy the web app address and paste it on the site under **Setup**, **Alerts**.
+4. On each phone or tablet, sign in and tap **Turn on alerts here** at the bottom of Chores. An iPhone or iPad needs iOS 16.4 or later, with the site added to the home screen and opened from there.
+
+Messages are locked for one device before they leave the page, so the script can't read them.
+
 **Forgotten password:** delete that user in Firebase and add them again with the same address. Their chores and money stay.
 
 ## Files
@@ -31,6 +40,9 @@ Then open the site, sign in as a parent and type the kids' names, in the same or
 |---|---|
 | `main.js` | Sign-in, and finding out who signed in |
 | `app.js` | The chart itself |
+| `extras.js` | The prize wheel and chores that change hands |
+| `alerts.js`, `sw.js` | Alerts on phones and tablets |
+| `alerts-script.gs` | Passes alerts on, from a parent's own Google account |
 | `store.js` | Saving to Firestore |
 | `firestore.rules` | Who may read and change what (template) |
 | `vendor/` | Firebase JavaScript SDK 13.5.1, Apache License 2.0, unchanged except for local import paths |

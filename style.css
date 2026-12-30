@@ -108,5 +108,5 @@ footer{max-width:1000px;margin:36px auto 0;padding:0 max(16px,3vw);color:var(--s
 .tell{background:var(--card);border-radius:18px;padding:14px 16px;margin-top:22px;display:grid;gap:10px;justify-items:start}.tell p{margin:0}
 .said{background:var(--c);color:var(--dark);border-radius:12px;padding:8px 12px;margin:0}
 nav a{position:relative}nav .dot::after{content:"";position:absolute;top:6px;right:8px;width:10px;height:10px;border-radius:50%;background:#d9264a;border:2px solid var(--bg)}
-@media(max-width:480px){nav a{font-size:13px}nav div{padding:6px 3px;gap:0}}
+@media(max-width:480px){nav a{font-size:clamp(11px,3.1vw,15px)}nav div{padding:6px 3px;gap:0}}
 @media(min-width:760px){.slice{grid-template-columns:2fr 1.4fr .7fr .7fr auto}}

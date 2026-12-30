@@ -332,7 +332,7 @@ const views = {
     const band = weekBar() + `<div class="kids">${c.kids.map(k => { const q = score(mon, k.id); return `<button id="pick-${k.id}" data-do="kid" data-v="${k.id}" aria-pressed="${k.id === S.kid}">${esc(k.name)}<small>${q.done} of ${q.all}</small></button>`; }).join('')}</div><h1>${esc(kidName(S.kid))}</h1><p class="lead">${lead}</p><div class="plates">${s.p.map(x => plate(mark(mon, x.key))).join('')}<span class="coin${won ? ' won' : ''}" aria-label="Earned so far">${won || mon <= now ? money(amt) : money(full)}</span></div>`;
     const groups = [
       [`Taken over, worth ${money(takePay(mon))}`, x => x.extra],
-      ['Today', x => x.day === t],
+      ['Today', x => x.day >= 0 && x.day === t],
       ['Catch up before Sunday’s check', x => x.day >= 0 && x.day < t],
       ['Any day this week', x => x.day < 0],
       ['Later this week', x => x.day > t && x.day >= 0]
